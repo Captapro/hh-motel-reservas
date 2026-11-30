@@ -48,6 +48,7 @@ use App\Http\Controllers\BookingReactivateController;
 use App\Http\Controllers\BookingRealTimesController;
 use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\CashRegisterController;
+use App\Http\Controllers\CounterSaleController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\ContadorController;
 use App\Http\Controllers\DailySalesDetailController;
@@ -243,6 +244,10 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::get('/caja/{date?}', [CashRegisterController::class, 'show'])->name('cash.show');
     Route::get('/caja-detalle/{date?}', [DailySalesDetailController::class, 'show'])->where('date', '\d{4}-\d{2}-\d{2}')->name('cash.detail');
     Route::post('/caja', [CashRegisterController::class, 'store'])->name('cash.store');
+    // Venta suelta / mostrador (productos y packs sin reserva). Nombre cash.* = sección Caja.
+    Route::get('/venta-suelta', [CounterSaleController::class, 'index'])->name('cash.counter.index');
+    Route::post('/venta-suelta', [CounterSaleController::class, 'store'])->middleware('throttle:30,1,cash.counter.store')->name('cash.counter.store');
+    Route::post('/venta-suelta/{sale}/anular', [CounterSaleController::class, 'void'])->whereNumber('sale')->middleware('role:administrador')->name('cash.counter.void');
     Route::get('/caja-turnos', [ShiftHandoverController::class, 'index'])->middleware('role:administrador')->name('cash.shifts');
     Route::post('/caja-turnos/{handover}/revisada', [ShiftHandoverController::class, 'review'])->middleware('role:administrador')->name('cash.shifts.review');
     Route::get('/aseo/semana/{date?}', [AseoSummaryController::class, 'week'])->name('aseo.week');

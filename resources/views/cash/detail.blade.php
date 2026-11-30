@@ -36,9 +36,9 @@
     </div>
 
     <div class="dd-kpis">
-        <div class="card dd-kpi"><div class="k">Estadías del día</div><div class="v">{{ $stays }}</div></div>
+        <div class="card dd-kpi"><div class="k">Estadías del día</div><div class="v">{{ $stays }}@if ($counterCount)<small style="font-size:13px;font-weight:600;"> + {{ $counterCount }} {{ $counterCount === 1 ? 'venta suelta' : 'ventas sueltas' }}</small>@endif</div></div>
         <div class="card dd-kpi"><div class="k">Vendido (alojamiento + extras)</div><div class="v">{{ $money($staysTotal) }}</div></div>
-        <div class="card dd-kpi"><div class="k">Cobrado por estas estadías</div><div class="v">{{ $money($collectedTotal) }}</div></div>
+        <div class="card dd-kpi"><div class="k">Cobrado por estas ventas</div><div class="v">{{ $money($collectedTotal) }}</div></div>
         @foreach ($byMethod as $g)
             <div class="card dd-kpi"><div class="k">{{ $g['label'] }} · {{ $g['count'] }}</div><div class="v">{{ $money($g['total']) }}</div></div>
         @endforeach
@@ -57,7 +57,8 @@
             @forelse ($rows as $r)
                 <tr class="{{ $r['first'] ? 'dd-first' : '' }}">
                     <td>{{ $r['first'] ? $r['start']->format('H:i') : '' }}</td>
-                    <td>{{ $r['first'] ? $r['code'] : '' }}@if ($r['first'] && $r['no_checkin']) <span class="dd-tag pre" title="Está pagada pero nadie marcó su llegada en el sistema">sin check-in</span>@endif</td>
+                    <td>@if ($r['counter'])<a href="{{ route('cash.counter.index', ['dia' => $day->format('Y-m-d')]) }}#{{ $r['code'] }}">{{ $r['code'] }}</a> <span class="dd-tag pre">venta suelta</span>@else{{ $r['first'] ? $r['code'] : '' }}@endif
+                        @if ($r['first'] && $r['no_checkin']) <span class="dd-tag pre" title="Está pagada pero nadie marcó su llegada en el sistema">sin check-in</span>@endif</td>
                     <td>{{ $r['first'] ? $r['customer'] : '' }}</td>
                     <td>{{ $r['first'] ? $r['room'] : '' }}</td>
                     <td class="num">{{ $r['first'] ? $money($r['lodging']) : '' }}</td>

@@ -64,28 +64,7 @@ class ConsumptionService
     public function addCombo(Booking $booking, Combo $combo, int $quantity, ?int $userId, array $choices = [], ?int $upsellOfferId = null): BookingAddon
     {
         return DB::transaction(function () use ($booking, $combo, $quantity, $userId, $choices, $upsellOfferId) {
-            // Lo que se descuenta realmente: [product_id => unidades].
-            $needs = [];
-            $picked = [];
-            foreach ($combo->items()->with('product')->get() as $item) {
-                $total = $item->quantity * $quantity;
-                if (! $item->isChoice()) {
-                    $needs[$item->product_id] = ($needs[$item->product_id] ?? 0) + $total;
-
-                    continue;
-                }
-                $chosen = collect($choices[$item->id] ?? [])
-                    ->mapWithKeys(fn ($count, $productId) => [(int) $productId => (int) $count])
-                    ->filter(fn ($count) => $count > 0);
-                $allowed = collect($item->optionIds());
-                if ($chosen->sum() !== $total || $chosen->keys()->diff($allowed)->isNotEmpty()) {
-                    throw new InsufficientStockException("{$combo->name}: elige {$total} entre las opciones del combo.");
-                }
-                foreach ($chosen as $productId => $count) {
-                    $needs[$productId] = ($needs[$productId] ?? 0) + $count;
-                    $picked[$productId] = ($picked[$productId] ?? 0) + $count;
-                }
-            }
+            [$needs, $picked] = $this->comboNeeds($combo, $quantity, $choices);
 
             // Bloquear los productos en un orden estable (por id) para evitar
             // interbloqueos si dos combos comparten un producto.
@@ -136,6 +115,40 @@ class ConsumptionService
 
             return $addon;
         });
+    }
+
+    /**
+     * Lo que se descuenta realmente al vender un combo: [product_id => unidades],
+     * más lo elegido en los componentes a elección (para la descripción).
+     * También lo usa la venta suelta (CounterSaleService).
+     *
+     * @return array{0: array<int, int>, 1: array<int, int>}
+     */
+    public function comboNeeds(Combo $combo, int $quantity, array $choices = []): array
+    {
+        $needs = [];
+        $picked = [];
+        foreach ($combo->items()->with('product')->get() as $item) {
+            $total = $item->quantity * $quantity;
+            if (! $item->isChoice()) {
+                $needs[$item->product_id] = ($needs[$item->product_id] ?? 0) + $total;
+
+                continue;
+            }
+            $chosen = collect($choices[$item->id] ?? [])
+                ->mapWithKeys(fn ($count, $productId) => [(int) $productId => (int) $count])
+                ->filter(fn ($count) => $count > 0);
+            $allowed = collect($item->optionIds());
+            if ($chosen->sum() !== $total || $chosen->keys()->diff($allowed)->isNotEmpty()) {
+                throw new InsufficientStockException("{$combo->name}: elige {$total} entre las opciones del combo.");
+            }
+            foreach ($chosen as $productId => $count) {
+                $needs[$productId] = ($needs[$productId] ?? 0) + $count;
+                $picked[$productId] = ($picked[$productId] ?? 0) + $count;
+            }
+        }
+
+        return [$needs, $picked];
     }
 
     public function addCustom(Booking $booking, string $description, int $amount, ?int $userId, ?int $upsellOfferId = null): BookingAddon

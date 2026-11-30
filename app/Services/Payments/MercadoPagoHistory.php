@@ -3,6 +3,7 @@
 namespace App\Services\Payments;
 
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\Payment;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -86,6 +87,7 @@ class MercadoPagoHistory
                 'auth' => (string) ($mp['authorization_code'] ?? ''),
                 'voucher' => null,
                 'correlative' => null,
+                'counter_sale' => null,
                 'deleted_booking' => $isBookingCode && ! $booking,
                 // Pago aprobado de una reserva que el sistema no tiene: hay que revisarlo.
                 'missing' => $status === 'approved' && $booking && ! $inSystem,
@@ -150,7 +152,8 @@ class MercadoPagoHistory
         $cards = Payment::with('booking:id,code,room_id', 'booking.room:id,name')->where('status', 'aprobado')
             ->whereHas('paymentMethod', fn ($q) => $q->whereIn('code', ['debito', 'credito']))
             ->whereBetween('created_at', [$from->copy()->subHour(), $to->copy()->addHour()])
-            ->get(['id', 'booking_id', 'voucher_number', 'amount', 'created_at']);
+            ->get(['id', 'booking_id', 'voucher_number', 'amount', 'created_at'])
+            ->concat($this->counterCards($from->copy()->subHour(), $to->copy()->addHour()));
         $byVoucher = $cards->filter(fn (Payment $p) => ctype_digit(ltrim((string) $p->voucher_number)) && (int) $p->voucher_number > 0
                 && $p->created_at->between($from, $to))
             ->groupBy(fn (Payment $p) => (int) $p->voucher_number);
@@ -160,9 +163,12 @@ class MercadoPagoHistory
                 $used[$p->id] = true;
             }
             $bookings = $payments->pluck('booking')->filter()->unique('id');
+            $counter = $payments->map(fn (Payment $p) => $p->relationLoaded('counterSale') ? $p->getRelation('counterSale') : null)->filter();
 
             return ['in_system' => true, 'booking' => $bookings->first(), 'voucher' => $payments->first()->voucher_number,
-                'rooms' => $bookings->map(fn ($b) => $b->room?->name)->filter()->implode(' + ') ?: null] + $r;
+                'counter_sale' => $counter->first(),
+                'rooms' => $bookings->map(fn ($b) => $b->room?->name)->filter()
+                    ->concat($counter->map(fn (CounterSale $c) => 'Venta suelta '.$c->code))->implode(' + ') ?: null] + $r;
         };
 
         $rows = $rows->map(function (array $r) use ($byVoucher, $matched) {
@@ -189,6 +195,25 @@ class MercadoPagoHistory
     }
 
     /**
+     * Ventas sueltas cobradas con la máquina, con la forma de un pago para
+     * cruzarlas igual que los de reservas (por voucher, o por monto y hora).
+     * El id lleva "vs" para no chocar con los ids de payments.
+     */
+    private function counterCards(\Carbon\CarbonInterface $from, \Carbon\CarbonInterface $to): Collection
+    {
+        return CounterSale::paidBetween($from, $to, ['paymentMethod', 'items'])
+            ->filter(fn (CounterSale $c) => in_array($c->paymentMethod?->code, ['debito', 'credito'], true))
+            ->map(function (CounterSale $c) {
+                $p = (new Payment)->forceFill(['id' => 'vs'.$c->id, 'booking_id' => null, 'voucher_number' => $c->voucher_number,
+                    'amount' => (int) $c->amount, 'created_at' => $c->paid_at]);
+                $p->setRelation('booking', null);
+                $p->setRelation('counterSale', $c);
+
+                return $p;
+            })->values()->toBase();
+    }
+
+    /**
      * Resumen de cada día del mes con movimientos: lo cobrado y, para cuadrar
      * la caja, lo que cobró la máquina contra lo que recepción anotó como
      * débito o crédito.
@@ -198,6 +223,7 @@ class MercadoPagoHistory
         $cards = Payment::where('status', 'aprobado')->whereBetween('created_at', [$from, $to])
             ->whereHas('paymentMethod', fn ($q) => $q->whereIn('code', ['debito', 'credito']))
             ->get(['amount', 'created_at'])
+            ->concat($this->counterCards($from, $to))
             ->groupBy(fn (Payment $p) => $p->created_at->timezone($tz)->toDateString())
             ->map(fn ($g) => (int) $g->sum('amount'));
         $byDay = $rows->groupBy(fn ($r) => $r['at']->toDateString());

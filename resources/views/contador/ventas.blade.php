@@ -28,7 +28,7 @@
                 @forelse ($rows as $r)
                     <tr>
                         <td style="white-space:nowrap;">{{ $r['date']->format('d/m H:i') }}</td>
-                        <td style="white-space:nowrap;"><a href="{{ route('contador.reserva', $r['code']) }}" style="color:var(--accent);">{{ $r['code'] }}</a></td>
+                        <td style="white-space:nowrap;">@if ($r['counter']){{ $r['code'] }}<br><span class="muted" style="font-size:12px;">venta suelta</span>@else<a href="{{ route('contador.reserva', $r['code']) }}" style="color:var(--accent);">{{ $r['code'] }}</a>@endif</td>
                         <td>{{ $r['customer'] }}</td>
                         <td class="muted" style="white-space:nowrap;">{{ $r['doc'] ?: '—' }}</td>
                         <td>{{ $r['room'] }} <span class="muted">· {{ $r['category'] }}</span></td>

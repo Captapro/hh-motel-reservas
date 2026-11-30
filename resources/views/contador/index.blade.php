@@ -11,8 +11,8 @@
     <div class="kpis">
         <div class="kpi"><div class="k">Venta total</div><div class="v">{{ $money($sold) }}</div><div class="n">{{ $rooms }} Playroom(s) pagados</div></div>
         <div class="kpi"><div class="k">Alojamiento</div><div class="v">{{ $money($lodging) }}</div><div class="n">descuentos aplicados {{ $money($discounts) }}</div></div>
-        <div class="kpi"><div class="k">Extras y consumos</div><div class="v">{{ $money($extras) }}</div></div>
-        <div class="kpi"><div class="k">Cobrado en el mes</div><div class="v">{{ $money($collected) }}</div><div class="n">pagos aprobados</div></div>
+        <div class="kpi"><div class="k">Extras y consumos</div><div class="v">{{ $money($extras) }}</div>@if ($counterCount)<div class="n">incluye {{ $counterCount }} venta(s) suelta(s) sin reserva · {{ $money($counterTotal) }}</div>@endif</div>
+        <div class="kpi"><div class="k">Cobrado en el mes</div><div class="v">{{ $money($collected) }}</div><div class="n">pagos aprobados{{ $counterCount ? ' y ventas sueltas' : '' }}</div></div>
         <div class="kpi"><div class="k">Devoluciones</div><div class="v">{{ $money($refunded) }}</div><div class="n">{{ $refundCount }} devolución(es)</div></div>
         <div class="kpi"><div class="k">IVA contenido (ref.)</div><div class="v">{{ $money($iva) }}</div><div class="n">neto {{ $money($net) }} · 19 % sobre venta total</div></div>
     </div>

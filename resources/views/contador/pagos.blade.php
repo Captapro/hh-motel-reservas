@@ -15,23 +15,23 @@
             <thead><tr><th>Fecha</th><th>Reserva</th><th>Medio</th><th class="num">Monto</th><th>N° voucher</th><th>N° boleta</th><th>N° operación MP</th><th>Registrado por</th></tr></thead>
             <tbody>
                 @forelse ($payments as $p)
-                    @php $noDoc = ! $p->voucher_number && ! $p->receipt_number && $p->paymentMethod?->code !== 'mercado_pago'; @endphp
+                    @php $noDoc = ! $p['voucher'] && ! $p['receipt'] && $p['method_code'] !== 'mercado_pago'; @endphp
                     <tr class="{{ $noDoc ? 'flag' : '' }}">
-                        <td>{{ $p->created_at->copy()->timezone('America/Santiago')->format('d/m H:i') }}</td>
-                        <td>@if ($p->booking)<a href="{{ route('contador.reserva', $p->booking->code) }}" style="color:var(--accent);">{{ $p->booking->code }}</a>@endif</td>
-                        <td>{{ $p->methodLabel() }}</td>
-                        <td class="num">{{ $money($p->amount) }}</td>
-                        <td>{{ $p->voucher_number ?: '—' }}</td>
-                        <td>{{ $p->receipt_number ?: '—' }}</td>
-                        <td class="muted">{{ $p->mercadoPagoOperation() ?: '—' }}</td>
-                        <td class="muted">{{ $p->registeredBy?->name ?: 'Sistema' }}</td>
+                        <td>{{ $p['at']->format('d/m H:i') }}</td>
+                        <td>@if ($p['counter']){{ $p['code'] }} <span class="muted">· venta suelta</span>@elseif ($p['code'])<a href="{{ route('contador.reserva', $p['code']) }}" style="color:var(--accent);">{{ $p['code'] }}</a>@endif</td>
+                        <td>{{ $p['method'] }}</td>
+                        <td class="num">{{ $money($p['amount']) }}</td>
+                        <td>{{ $p['voucher'] ?: '—' }}</td>
+                        <td>{{ $p['receipt'] ?: '—' }}</td>
+                        <td class="muted">{{ $p['operation'] ?: '—' }}</td>
+                        <td class="muted">{{ $p['by'] ?: 'Sistema' }}</td>
                     </tr>
                 @empty
                     <tr><td colspan="8" class="muted">Sin cobros este mes.</td></tr>
                 @endforelse
             </tbody>
         </table>
-        @if ($payments->contains(fn ($p) => ! $p->voucher_number && ! $p->receipt_number && $p->paymentMethod?->code !== 'mercado_pago'))
+        @if ($payments->contains(fn ($p) => ! $p['voucher'] && ! $p['receipt'] && $p['method_code'] !== 'mercado_pago'))
             <p class="muted" style="margin:10px 0 0;">Las filas en rojo no tienen N° de voucher ni de boleta.</p>
         @endif
     </div>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CashMovement;
+use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use Carbon\Carbon;
@@ -30,6 +31,9 @@ class CashRegisterController extends Controller
             ->where('status', 'aprobado')
             ->whereBetween('created_at', $month)
             ->sum('amount');
+        // Ventas sueltas (sin reserva) cuentan igual, por la hora real del cobro.
+        $monthCounter = CounterSale::paidBetween($month[0], $month[1]);
+        $monthCashSales += (int) $monthCounter->filter(fn (CounterSale $s) => $s->paymentMethod?->code === 'efectivo')->sum('amount');
         $monthMovements = CashMovement::whereBetween('created_at', $month)->get(['type', 'amount']);
         $monthIngresos = (int) $monthMovements->where('type', 'ingreso')->sum('amount');
         $monthEgresos = (int) $monthMovements->where('type', 'egreso')->sum('amount');
@@ -41,22 +45,34 @@ class CashRegisterController extends Controller
             ->whereBetween('created_at', [$day->copy(), $day->copy()->endOfDay()])
             ->get();
         $dayMovements = CashMovement::whereBetween('created_at', [$day->copy(), $day->copy()->endOfDay()])->get();
+        $dayCounter = $monthCounter->filter(fn (CounterSale $s) => $s->paid_at->between($day, $day->copy()->endOfDay()))->values();
+        $dayCounterCash = $dayCounter->filter(fn (CounterSale $s) => $s->paymentMethod?->code === 'efectivo');
 
         $timeline = $dayPayments->map(fn (Payment $p) => [
             'time' => $p->created_at->timezone('America/Santiago'),
             'kind' => 'ingreso',
             'label' => 'Pago en efectivo — '.($p->booking?->room?->name ?? '—').' · '.($p->booking?->customer?->name ?? '—'),
             'code' => $p->booking?->code,
+            'url' => null,
             'amount' => $p->amount,
-        ])->concat($dayMovements->map(fn (CashMovement $m) => [
+        ])->concat($dayCounterCash->map(fn (CounterSale $s) => [
+            'time' => $s->paid_at->copy()->timezone('America/Santiago'),
+            'kind' => 'ingreso',
+            'label' => 'Venta suelta en efectivo — '.$s->itemsLabel(),
+            'code' => null,
+            'url' => ['label' => $s->code, 'href' => route('cash.counter.index', ['dia' => $day->toDateString()]).'#'.$s->code],
+            'amount' => $s->amount,
+        ]))->concat($dayMovements->map(fn (CashMovement $m) => [
             'time' => $m->created_at->timezone('America/Santiago'),
             'kind' => $m->type,
             'label' => ($m->type === 'ingreso' ? 'Ingreso manual' : 'Egreso').($m->description ? ' — '.$m->description : ''),
             'code' => null,
+            'url' => null,
             'amount' => $m->amount,
         ]))->sortByDesc('time')->values();
 
-        $dayCashIn = (int) $dayPayments->sum('amount') + (int) $dayMovements->where('type', 'ingreso')->sum('amount');
+        $dayCashCounter = (int) $dayCounterCash->sum('amount');
+        $dayCashIn = (int) $dayPayments->sum('amount') + $dayCashCounter + (int) $dayMovements->where('type', 'ingreso')->sum('amount');
         $dayCashOut = (int) $dayMovements->where('type', 'egreso')->sum('amount');
 
         // Todo lo que se cobró este día, en cualquier medio de pago, y de
@@ -77,7 +93,8 @@ class CashRegisterController extends Controller
             default => 'Otro',
         };
         $collectedByGroup = collect(['Tarjeta (máquina)', 'Mercado Pago (online)', 'Efectivo', 'Transferencia', 'Otro'])->mapWithKeys(
-            fn ($g) => [$g => $collected->filter(fn (Payment $p) => $groupOf($p->paymentMethod?->code) === $g)->sum('amount')]
+            fn ($g) => [$g => $collected->filter(fn (Payment $p) => $groupOf($p->paymentMethod?->code) === $g)->sum('amount')
+                + $dayCounter->filter(fn (CounterSale $s) => $groupOf($s->paymentMethod?->code) === $g)->sum('amount')]
         );
         $stayOf = fn (Payment $p) => $p->booking?->starts_at->copy()->timezone('America/Santiago');
         $advance = $collected->filter(fn (Payment $p) => $stayOf($p)?->gt($dayEnd));
@@ -99,7 +116,9 @@ class CashRegisterController extends Controller
         return view('cash.show', [
             'pendingReceipts' => $pendingReceipts,
             'collectedByGroup' => $collectedByGroup,
-            'collectedTotal' => $collected->sum('amount'),
+            'collectedTotal' => $collected->sum('amount') + (int) $dayCounter->sum('amount'),
+            'collectedCounter' => (int) $dayCounter->sum('amount'),
+            'counterCount' => $dayCounter->count(),
             'collectedSameDay' => $sameDay->sum('amount'),
             'collectedAdvance' => $advance->sum('amount'),
             'collectedLate' => $late->sum('amount'),
@@ -112,6 +131,7 @@ class CashRegisterController extends Controller
             'timeline' => $timeline,
             'dayCashIn' => $dayCashIn,
             'dayCashSales' => (int) $dayPayments->sum('amount'),
+            'dayCashCounter' => $dayCashCounter,
             'dayCashManual' => (int) $dayMovements->where('type', 'ingreso')->sum('amount'),
             'dayCashOut' => $dayCashOut,
         ]);

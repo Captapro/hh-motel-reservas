@@ -8,7 +8,6 @@ use App\Exceptions\RoomNotAvailableException;
 use App\Services\Booking\BookingService;
 use App\Models\AuditLog;
 use App\Models\Booking;
-use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Services\Booking\PaymentService;
 use Illuminate\Http\RedirectResponse;
@@ -104,20 +103,10 @@ class PaymentController extends Controller
         // el mes corrido.
         $voucher = trim((string) ($validated['voucher_number'] ?? ''));
         if ($voucher !== '' && ctype_digit($voucher) && ! $request->boolean('voucher_ok')) {
-            $repetido = Payment::with(['booking:id,code,room_id', 'booking.room:id,name'])
-                ->where('status', 'aprobado')
-                ->whereRaw('TRIM(voucher_number) = ?', [$voucher])
-                ->where('created_at', '>=', now()->startOfMonth())
-                ->orderByDesc('created_at')
-                ->first();
-            if ($repetido) {
-                $donde = $repetido->booking?->code
-                    ? $repetido->booking->code.($repetido->booking->room?->name ? ' ('.$repetido->booking->room->name.')' : '')
-                    : 'otro pago';
-
+            // También mira las ventas sueltas (sin reserva) del mes.
+            if ($donde = CounterSaleController::voucherInUse($voucher, now()->startOfMonth())) {
                 return back()->withInput()->with('voucher_repetido', true)->withErrors(['voucher_number' =>
-                    'El voucher '.$voucher.' ya está anotado en '.$donde.' por $'.number_format((int) $repetido->amount, 0, ',', '.')
-                    .' ('.$repetido->created_at->format('d/m H:i').'). Mira el número en el voucher del POS: si te equivocaste, corrígelo.',
+                    'El voucher '.$voucher.' ya está anotado en '.$donde.'. Mira el número en el voucher del POS: si te equivocaste, corrígelo.',
                 ]);
             }
         }

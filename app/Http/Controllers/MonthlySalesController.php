@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Services\Analyst\HistoricalDataService;
 use App\Services\Sales\WeekdayAverages;
@@ -52,6 +53,11 @@ class MonthlySalesController extends Controller
             ->whereBetween('created_at', [$first->copy(), $last->copy()])
             ->get();
 
+        // Ventas sueltas (productos y packs sin reserva): venta y cobro del día
+        // en que se cobraron, y cuentan como extras.
+        $counterSales = CounterSale::paidBetween($first->copy(), $last->copy(), ['paymentMethod', 'items', 'registeredBy:id,name']);
+        $counterByDay = $counterSales->groupBy(fn (CounterSale $s) => $s->paid_at->copy()->timezone(self::TZ)->toDateString());
+
         $stayDay = fn (Booking $b) => $b->starts_at->copy()->timezone(self::TZ);
         $total = fn (Booking $b) => $b->price_final + $b->paidAddonsAmount();
         $groups = ['Tarjeta', 'Efectivo', 'Transferencia', 'Otro'];
@@ -65,17 +71,20 @@ class MonthlySalesController extends Controller
             $key = $d->toDateString();
             $dayBookings = $byDay->get($key, collect());
             $dayCash = $cashByDay->get($key, collect());
+            $dayCounter = $counterByDay->get($key, collect());
             $row = [
                 'date' => $d->copy(),
                 'rooms' => $dayBookings->count(),
                 'lodging' => $dayBookings->sum('price_final'),
-                'extras' => $dayBookings->sum(fn (Booking $b) => $b->paidAddonsAmount() - $b->paidCoreExtrasAmount()),
+                'extras' => $dayBookings->sum(fn (Booking $b) => $b->paidAddonsAmount() - $b->paidCoreExtrasAmount()) + (int) $dayCounter->sum('amount'),
                 'core' => $dayBookings->sum(fn (Booking $b) => $b->paidCoreExtrasAmount()),
-                'cash_total' => $dayCash->sum('amount'),
+                'counter' => (int) $dayCounter->sum('amount'),
+                'cash_total' => $dayCash->sum('amount') + (int) $dayCounter->sum('amount'),
             ];
             $row['total'] = $row['lodging'] + $row['extras'] + $row['core'];
             foreach ($groups as $g) {
-                $row['cash'][$g] = $dayCash->filter(fn (Payment $p) => $this->methodGroup($p->paymentMethod?->code) === $g)->sum('amount');
+                $row['cash'][$g] = $dayCash->filter(fn (Payment $p) => $this->methodGroup($p->paymentMethod?->code) === $g)->sum('amount')
+                    + $dayCounter->filter(fn (CounterSale $s) => $this->methodGroup($s->paymentMethod?->code) === $g)->sum('amount');
             }
             $daily->push($row);
         }
@@ -85,6 +94,7 @@ class MonthlySalesController extends Controller
             'lodging' => $daily->sum('lodging'),
             'extras' => $daily->sum('extras'),
             'core' => $daily->sum('core'),
+            'counter' => $daily->sum('counter'),
             'total' => $daily->sum('total'),
             'cash_total' => $daily->sum('cash_total'),
         ];
@@ -92,7 +102,7 @@ class MonthlySalesController extends Controller
             $totals['cash'][$g] = $daily->sum(fn ($r) => $r['cash'][$g]);
         }
 
-        $detail = $this->detailRows($bookings);
+        $detail = $this->detailRows($bookings, $counterSales);
         $history = $this->monthHistory();
         $historical = app(HistoricalDataService::class);
         $planilla = $historical->month($first);
@@ -142,17 +152,22 @@ class MonthlySalesController extends Controller
 
         // ===== Por tipo de pago (cobros del mes) =====
         $cashTotal = max(1, $totals['cash_total']);
-        $byMethod = collect($groups)->map(function ($g) use ($payments, $cashTotal) {
-            $rows = $payments->filter(fn (Payment $p) => $this->methodGroup($p->paymentMethod?->code) === $g);
+        $byMethod = collect($groups)->map(function ($g) use ($payments, $counterSales, $cashTotal) {
+            $rows = $payments->filter(fn (Payment $p) => $this->methodGroup($p->paymentMethod?->code) === $g)
+                ->concat($counterSales->filter(fn (CounterSale $s) => $this->methodGroup($s->paymentMethod?->code) === $g));
 
             return ['label' => $g, 'count' => $rows->count(), 'amount' => $rows->sum('amount'), 'pct' => $rows->sum('amount') / $cashTotal];
         })->filter(fn ($r) => $r['count'] > 0)->values();
 
         // ===== Extras vendidos =====
         $extrasTotal = max(1, $totals['extras'] + $totals['core']);
-        $extras = $bookings->flatMap(fn (Booking $b) => $b->paidAddons())->groupBy('description')->map(fn (Collection $rows, $name) => [
-            'name' => $name, 'units' => $rows->count(), 'amount' => $rows->sum('amount'), 'pct' => $rows->sum('amount') / $extrasTotal,
-        ])->sortByDesc('amount')->values();
+        $extras = $bookings->flatMap(fn (Booking $b) => $b->paidAddons())
+            ->map(fn ($a) => ['description' => $a->description, 'amount' => (int) $a->amount])
+            // Las ventas sueltas, por lo que se cobró (con su descuento, si hubo).
+            ->concat($counterSales->map(fn (CounterSale $s) => ['description' => 'Venta suelta: '.$s->itemsLabel(), 'amount' => (int) $s->amount]))
+            ->groupBy('description')->map(fn (Collection $rows, $name) => [
+                'name' => $name, 'units' => $rows->count(), 'amount' => $rows->sum('amount'), 'pct' => $rows->sum('amount') / $extrasTotal,
+            ])->sortByDesc('amount')->values();
 
         return view('sales.monthly', [
             'first' => $first, 'prev' => $first->copy()->subMonth(), 'next' => $first->copy()->addMonth(),
@@ -163,7 +178,8 @@ class MonthlySalesController extends Controller
             'planilla' => $planilla,
             'projection' => $this->projection($daily, $first, $totals['total']),
             'missingCount' => $detail->where('missing', '!=', [])->count(),
-            'avgTicket' => $totals['rooms'] ? (int) round($totals['total'] / $totals['rooms']) : 0,
+            // Ticket por Playroom: sin las ventas sueltas, que no tienen Playroom.
+            'avgTicket' => $totals['rooms'] ? (int) round(($totals['total'] - $totals['counter']) / $totals['rooms']) : 0,
             'cancelled' => Booking::whereBetween('starts_at', [$first->copy(), $last->copy()])->where('booking_status', 'CANCELADA')->count(),
         ]);
     }
@@ -200,14 +216,20 @@ class MonthlySalesController extends Controller
         $cash = Payment::where('status', 'aprobado')->get(['amount', 'created_at'])
             ->groupBy(fn (Payment $p) => $p->created_at->copy()->timezone(self::TZ)->format('Y-m'))
             ->map(fn (Collection $rows) => $rows->sum('amount'));
+        // Ventas sueltas: suman como extras y como cobro del mes en que se cobraron.
+        $counter = CounterSale::tableReady()
+            ? CounterSale::valid()->get(['amount', 'paid_at'])
+                ->groupBy(fn (CounterSale $s) => $s->paid_at->copy()->timezone(self::TZ)->format('Y-m'))
+                ->map(fn (Collection $rows) => (int) $rows->sum('amount'))
+            : collect();
 
-        return $sales->keys()->merge($cash->keys())->unique()->sortDesc()->values()->map(fn ($ym) => [
+        return $sales->keys()->merge($cash->keys())->merge($counter->keys())->unique()->sortDesc()->values()->map(fn ($ym) => [
             'month' => Carbon::createFromFormat('Y-m-d', $ym.'-01', self::TZ),
             'rooms' => $sales[$ym]['rooms'] ?? 0,
             'lodging' => $sales[$ym]['lodging'] ?? 0,
-            'extras' => $sales[$ym]['extras'] ?? 0,
-            'total' => ($sales[$ym]['lodging'] ?? 0) + ($sales[$ym]['extras'] ?? 0),
-            'cash' => $cash[$ym] ?? 0,
+            'extras' => ($sales[$ym]['extras'] ?? 0) + ($counter[$ym] ?? 0),
+            'total' => ($sales[$ym]['lodging'] ?? 0) + ($sales[$ym]['extras'] ?? 0) + ($counter[$ym] ?? 0),
+            'cash' => ($cash[$ym] ?? 0) + ($counter[$ym] ?? 0),
         ]);
     }
 
@@ -224,7 +246,7 @@ class MonthlySalesController extends Controller
      * del "Detalle de Ventas" del Excel. 'missing' lista lo que falta
      * completar (documento, RUT, nacionalidad) para destacarlo.
      */
-    private function detailRows(Collection $bookings): Collection
+    private function detailRows(Collection $bookings, ?Collection $counterSales = null): Collection
     {
         $docCount = [];
         foreach ($bookings as $b) {
@@ -281,6 +303,24 @@ class MonthlySalesController extends Controller
                     'qty' => $a->quantity ?? 1, 'price' => $a->amount, 'discount' => 0, 'missing' => [],
                 ]);
             }
+        }
+
+        // Ventas sueltas: una fila por venta, sin Playroom ni cliente obligatorio.
+        foreach ($counterSales ?? [] as $s) {
+            $at = $s->paid_at->copy()->timezone(self::TZ);
+            $voucher = trim((string) $s->voucher_number);
+            $receipt = trim((string) $s->receipt_number);
+            $rows->push([
+                'n' => ++$n, 'code' => $s->code, 'date' => $at, 'name' => $s->buyer_name, 'doc_id' => null,
+                'nationality' => null, 'age' => null, 'room' => '—', 'category' => 'Venta suelta',
+                'guests' => '', 'in' => $at, 'out' => $at, 'minutes' => 0,
+                'tariff' => '', 'shift' => $this->shift($at),
+                'method' => $this->methodGroup($s->paymentMethod?->code),
+                'by' => $s->registeredBy?->name, 'status' => 'VENTA SUELTA', 'repeated' => false, 'origin' => 'Mostrador',
+                'doc_type' => $receipt ? 'Boleta' : ($voucher ? 'Voucher' : ''), 'voucher' => $voucher, 'receipt' => $receipt,
+                'kind' => 'VENTA SUELTA', 'detail' => $s->itemsLabel(), 'qty' => $s->items->sum('quantity'),
+                'price' => (int) $s->amount, 'discount' => max(0, (int) $s->total - (int) $s->amount), 'missing' => [],
+            ]);
         }
 
         return $rows;

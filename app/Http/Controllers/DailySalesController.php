@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\HistoricalSale;
 use App\Models\Payment;
 use Carbon\Carbon;
@@ -48,6 +49,13 @@ class DailySalesController extends Controller
         $collected = $active->sum(fn (Booking $b) => $b->paidAmount());
         $pending = $active->sum(fn (Booking $b) => $b->balanceDue());
 
+        // Ventas sueltas (productos y packs sin reserva): son venta y cobro de
+        // este día por la hora real del cobro, y van como extras.
+        $counterSales = CounterSale::paidBetween($day->copy(), $dayEnd, ['paymentMethod', 'items', 'registeredBy:id,name']);
+        $counterTotal = (int) $counterSales->sum('amount');
+        $revenue += $counterTotal;
+        $collected += $counterTotal;
+
         $byTariff = $sold
             ->groupBy('rate_rule_name_snapshot')
             ->map(fn ($group) => [
@@ -71,9 +79,13 @@ class DailySalesController extends Controller
 
         $cashByMethod = $paymentsToday
             ->groupBy(fn (Payment $p) => $p->paymentMethod->name)
-            ->map(fn ($group) => $group->sum('amount'))
-            ->sortDesc();
-        $cashTotal = $paymentsToday->sum('amount');
+            ->map(fn ($group) => $group->sum('amount'));
+        foreach ($counterSales as $sale) {
+            $name = (string) $sale->paymentMethod?->name;
+            $cashByMethod[$name] = ($cashByMethod[$name] ?? 0) + $sale->amount;
+        }
+        $cashByMethod = $cashByMethod->sortDesc();
+        $cashTotal = $paymentsToday->sum('amount') + $counterTotal;
 
         $isSameStayDay = fn (Payment $p) => $p->booking
             && $p->booking->starts_at->timezone('America/Santiago')->between($day, $dayEnd);
@@ -108,6 +120,8 @@ class DailySalesController extends Controller
             'advanceTotal' => $advanceTotal,
             'advanceBookings' => $advanceBookings,
             'lateTotal' => $lateTotal,
+            'counterSales' => $counterSales,
+            'counterTotal' => $counterTotal,
         ]);
     }
 }

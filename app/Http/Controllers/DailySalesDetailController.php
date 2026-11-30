@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\Payment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -62,6 +63,7 @@ class DailySalesDetailController extends Controller
                 'extras' => $extras,
                 'total' => (int) $b->price_final + $extras,
                 'no_checkin' => $b->checked_in_at === null,
+                'counter' => false,
             ];
             if ($approved->isEmpty()) {
                 return [$base + ['first' => true, 'method' => '— sin cobro —', 'code_m' => null, 'amount' => 0, 'voucher' => '', 'receipt' => '', 'paid_at' => null, 'prepaid' => false]];
@@ -83,6 +85,24 @@ class DailySalesDetailController extends Controller
                 ];
             })->all();
         })->values();
+
+        // Ventas sueltas (productos y packs sin reserva): una fila cada una, como extras.
+        $counter = CounterSale::paidBetween($day->copy(), $end)->map(function (CounterSale $s) {
+            $paidAt = $s->paid_at->copy()->timezone(self::TZ);
+
+            return [
+                'start' => $paidAt, 'code' => $s->code,
+                'customer' => trim(($s->buyer_name ? $s->buyer_name.' · ' : '').$s->itemsLabel()),
+                'doc' => null, 'room' => 'Venta suelta', 'category' => 'Venta suelta',
+                'lodging' => 0, 'extras' => (int) $s->amount, 'total' => (int) $s->amount,
+                'no_checkin' => false, 'counter' => true, 'first' => true,
+                'method' => self::GROUPS[$s->paymentMethod?->code] ?? (string) $s->paymentMethod?->name,
+                'code_m' => $s->paymentMethod?->code, 'amount' => (int) $s->amount,
+                'voucher' => trim((string) $s->voucher_number), 'receipt' => trim((string) $s->receipt_number),
+                'paid_at' => $paidAt, 'prepaid' => false,
+            ];
+        });
+        $rows = $rows->concat($counter)->sortBy(fn ($r) => $r['start']->getTimestamp())->values();
 
         $byMethod = collect(self::GROUPS)->map(fn ($label, $code) => [
             'label' => $label,
@@ -110,7 +130,8 @@ class DailySalesDetailController extends Controller
             'isToday' => $day->isSameDay(now(self::TZ)),
             'rows' => $rows,
             'byMethod' => $byMethod,
-            'stays' => $stays->count(),
+            'stays' => $stays->where('counter', false)->count(),
+            'counterCount' => $counter->count(),
             'staysTotal' => (int) $stays->sum('total'),
             'collectedTotal' => (int) $rows->sum('amount'),
             'otherDays' => $otherDays,
@@ -131,7 +152,7 @@ class DailySalesDetailController extends Controller
                     $r['start']->format('d/m/Y'), $r['start']->format('H:i'), $r['code'], $r['first'] ? $r['customer'] : '', $r['first'] ? $r['doc'] : '',
                     $r['room'], $r['category'], $r['first'] ? $r['lodging'] : '', $r['first'] ? $r['extras'] : '', $r['first'] ? $r['total'] : '',
                     $r['method'], $r['amount'], $r['voucher'], $r['receipt'], $r['paid_at']?->format('d/m/Y H:i') ?? '',
-                    $r['first'] && $r['no_checkin'] ? 'Sin check-in en el sistema' : '',
+                    $r['counter'] ? 'Venta suelta (sin reserva)' : ($r['first'] && $r['no_checkin'] ? 'Sin check-in en el sistema' : ''),
                 ]), ';');
             }
             fclose($out);

@@ -107,7 +107,7 @@
         <div class="card blue" tabindex="0" data-tip="Estadías del mes con su pago completo. No cuenta canceladas, vencidas ni pendientes de pago."><div class="label">Playrooms vendidos</div><div class="value">{{ $totals['rooms'] }}</div></div>
         <div class="card gold" tabindex="0" data-tip="Venta total de las habitaciones del mes ÷ cantidad de habitaciones vendidas."><div class="label">Precio promedio por hab.</div><div class="value">{{ $money($avgTicket) }}</div></div>
         <div class="card green" tabindex="0" data-tip="Pagos aprobados recibidos durante el mes, según el día en que se cobraron (puede incluir pagos adelantados de estadías de otros días)."><div class="label">Cobrado en caja</div><div class="value">{{ $money($totals['cash_total']) }}</div></div>
-        <div class="card" tabindex="0" data-tip="Productos y combos pagados de las estadías del mes; ya están dentro de la venta total."><div class="label">Extras vendidos</div><div class="value">{{ $money($totals['extras']) }}</div></div>
+        <div class="card" tabindex="0" data-tip="Productos y combos pagados de las estadías del mes, más las ventas sueltas (sin reserva); ya están dentro de la venta total."><div class="label">Extras vendidos</div><div class="value">{{ $money($totals['extras']) }}</div>@if ($totals['counter'])<div style="font-size:12px;color:#888;margin-top:4px;">incluye ventas sueltas {{ $money($totals['counter']) }}</div>@endif</div>
         <div class="card" tabindex="0" data-tip="Hora extra, persona adicional, lavandería y upsells pagados; ya están dentro de la venta total. Es la parte core de la columna de la planilla."><div class="label">Extras core</div><div class="value">{{ $money($totals['core']) }}</div></div>
         <div class="card" tabindex="0" data-tip="Cantidad de reservas del mes con estado Cancelada. No suman a ninguna venta."><div class="label">Canceladas</div><div class="value">{{ $cancelled }}</div></div>
     </div>
@@ -266,10 +266,10 @@
         <thead><tr><th class="n">N°</th><th>Fecha</th><th>Reserva</th><th>Documento</th><th>N° voucher</th><th>N° boleta</th><th>Tipo</th><th>Detalle</th><th class="n">Cant.</th><th>Cliente</th><th>RUT / documento</th><th>Nacionalidad</th><th class="n">Edad</th><th>Hab.</th><th>Categoría</th><th class="n">Pers.</th><th>Entrada</th><th>Salida</th><th class="n">Horas</th><th>Tarifa</th><th class="n">Precio</th><th>Pago</th><th>Turno</th><th>Registró</th><th>Origen</th><th>Faltan</th></tr></thead>
         <tbody>
         @forelse ($detail as $r)
-            <tr class="{{ $r['kind'] === 'EXTRAS' ? 'extra' : '' }}" data-missing="{{ count($r['missing']) ? 1 : 0 }}" data-booking="{{ $r['code'] }}" data-sale="{{ $r['code'] }}" title="Ver el detalle completo">
+            <tr class="{{ $r['kind'] === 'EXTRAS' ? 'extra' : '' }}" data-missing="{{ count($r['missing']) ? 1 : 0 }}" data-booking="{{ $r['code'] }}" @if ($r['kind'] !== 'VENTA SUELTA') data-sale="{{ $r['code'] }}" title="Ver el detalle completo" @endif>
                 <td class="n">{{ $r['n'] }}</td>
                 <td>{{ $r['date']->format('d/m') }}</td>
-                <td><a href="{{ route('reservations.show', $r['code']) }}">{{ $r['code'] }}</a></td>
+                <td>@if ($r['kind'] === 'VENTA SUELTA')<a href="{{ route('cash.counter.index', ['dia' => $r['date']->toDateString()]) }}#{{ $r['code'] }}">{{ $r['code'] }}</a>@else<a href="{{ route('reservations.show', $r['code']) }}">{{ $r['code'] }}</a>@endif</td>
                 <td>{{ $r['doc_type'] ?: '—' }}{!! $r['repeated'] && $r['kind'] === 'ALOJAMIENTO' ? ' <span class="miss">repetido</span>' : '' !!}</td>
                 <td>{{ $r['voucher'] ?: '—' }}</td>
                 <td>{{ $r['receipt'] ?: '—' }}</td>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Services\Payments\MercadoPagoClient;
@@ -68,6 +69,12 @@ class ContadorController extends Controller
             ->get();
     }
 
+    /** Ventas sueltas (sin reserva) vigentes del mes, por la hora real del cobro: son venta (extras) y cobro a la vez. */
+    private function counterSales(Carbon $first): Collection
+    {
+        return CounterSale::paidBetween($first->copy(), $first->copy()->endOfMonth(), ['paymentMethod', 'items', 'registeredBy:id,name']);
+    }
+
     private function refunds(Carbon $first): Collection
     {
         return Refund::with(['payment.paymentMethod', 'payment.booking:id,code', 'processedBy:id,name'])
@@ -89,32 +96,38 @@ class ContadorController extends Controller
         $bookings = $this->sales($first);
         $payments = $this->payments($first);
         $refunds = $this->refunds($first);
+        $counter = $this->counterSales($first);
 
         $lodging = (int) $bookings->sum('price_final');
-        $extras = (int) $bookings->sum(fn (Booking $b) => $b->paidAddonsAmount());
+        $counterTotal = (int) $counter->sum('amount');
+        $extras = (int) $bookings->sum(fn (Booking $b) => $b->paidAddonsAmount()) + $counterTotal;
         $discounts = (int) $bookings->sum('discount_amount');
         $sold = $lodging + $extras;
-        $collected = (int) $payments->sum('amount');
+        $collected = (int) $payments->sum('amount') + $counterTotal;
 
-        $byMethod = $payments->groupBy(fn (Payment $p) => $p->methodLabel())
+        $byMethod = $payments->map(fn (Payment $p) => ['label' => $p->methodLabel(), 'amount' => (int) $p->amount])
+            ->concat($counter->map(fn (CounterSale $c) => ['label' => $c->methodLabel(), 'amount' => (int) $c->amount]))
+            ->groupBy('label')
             ->map(fn (Collection $rows, $label) => ['label' => $label, 'count' => $rows->count(), 'amount' => (int) $rows->sum('amount')])
             ->sortByDesc('amount')->values();
 
         $daily = collect();
         $sellByDay = $bookings->groupBy(fn (Booking $b) => $b->starts_at->copy()->timezone(self::TZ)->toDateString());
         $payByDay = $payments->groupBy(fn (Payment $p) => $p->created_at->copy()->timezone(self::TZ)->toDateString());
+        $counterByDay = $counter->groupBy(fn (CounterSale $c) => $c->paid_at->copy()->timezone(self::TZ)->toDateString());
         for ($d = $first->copy(); $d->lte($first->copy()->endOfMonth()); $d->addDay()) {
             $k = $d->toDateString();
             $s = $sellByDay->get($k, collect());
             $c = $payByDay->get($k, collect());
-            if ($s->isEmpty() && $c->isEmpty()) {
+            $v = $counterByDay->get($k, collect());
+            if ($s->isEmpty() && $c->isEmpty() && $v->isEmpty()) {
                 continue;
             }
             $daily->push([
                 'date' => $d->copy(), 'rooms' => $s->count(),
                 'lodging' => (int) $s->sum('price_final'),
-                'extras' => (int) $s->sum(fn (Booking $b) => $b->paidAddonsAmount()),
-                'collected' => (int) $c->sum('amount'),
+                'extras' => (int) $s->sum(fn (Booking $b) => $b->paidAddonsAmount()) + (int) $v->sum('amount'),
+                'collected' => (int) $c->sum('amount') + (int) $v->sum('amount'),
             ]);
         }
 
@@ -126,13 +139,15 @@ class ContadorController extends Controller
                     ->push(['TOTAL', $bookings->count(), $lodging, $extras, $sold, $collected]));
         }
 
-        $noDoc = $payments->filter(fn (Payment $p) => ! $p->voucher_number && ! $p->receipt_number && $p->paymentMethod?->code !== 'mercado_pago')->count();
+        $noDoc = $payments->filter(fn (Payment $p) => ! $p->voucher_number && ! $p->receipt_number && $p->paymentMethod?->code !== 'mercado_pago')->count()
+            + $counter->filter(fn (CounterSale $c) => ! $c->voucher_number && ! $c->receipt_number)->count();
 
         return view('contador.index', $this->nav($first) + [
             'sold' => $sold, 'lodging' => $lodging, 'extras' => $extras, 'discounts' => $discounts, 'rooms' => $bookings->count(),
             'collected' => $collected, 'refunded' => (int) $refunds->sum('amount'), 'refundCount' => $refunds->count(),
             'iva' => $this->iva($sold), 'net' => $sold - $this->iva($sold),
             'byMethod' => $byMethod, 'daily' => $daily, 'noDoc' => $noDoc,
+            'counterTotal' => $counterTotal, 'counterCount' => $counter->count(),
         ]);
     }
 
@@ -172,8 +187,30 @@ class ContadorController extends Controller
                 // Estado del documento de la venta: con boleta en todos los pagos, solo voucher en alguno, o sin documento.
                 'docstate' => $states->isEmpty() || $states->contains('sin') ? 'sin' : ($states->contains('voucher') ? 'voucher' : 'boleta'),
                 'status' => $b->booking_status,
+                'counter' => false,
             ];
-        });
+        })->concat($this->counterSales($first)->map(function (CounterSale $c) {
+            // Venta suelta: sin Playroom ni cliente obligatorio; todo es extra.
+            $line = [
+                'at' => $c->paid_at->copy()->timezone(self::TZ),
+                'method' => $c->methodLabel(),
+                'amount' => (int) $c->amount,
+                'voucher' => trim((string) $c->voucher_number),
+                'receipt' => trim((string) $c->receipt_number),
+            ];
+            $line['doc'] = $line['receipt'] !== '' ? 'boleta' : ($line['voucher'] !== '' ? 'voucher' : 'sin');
+
+            return [
+                'date' => $line['at'], 'code' => $c->code,
+                'customer' => trim(($c->buyer_name ? $c->buyer_name.' · ' : '').$c->itemsLabel()),
+                'doc' => null, 'room' => 'Venta suelta', 'category' => 'sin reserva', 'minutes' => 0,
+                'lodging' => 0, 'discount' => max(0, (int) $c->total - (int) $c->amount), 'coupon' => null,
+                'extras' => (int) $c->amount, 'total' => (int) $c->amount,
+                'lines' => collect([$line]), 'methods' => $line['method'],
+                'vouchers' => $line['voucher'], 'receipts' => $line['receipt'], 'docstate' => $line['doc'],
+                'status' => 'VENTA SUELTA', 'counter' => true,
+            ];
+        }))->sortBy(fn ($r) => $r['date']->getTimestamp())->values();
 
         $summary = [];
         foreach (['boleta' => 'Con boleta en todos los pagos', 'voucher' => 'Con voucher pero sin boleta en algún pago', 'sin' => 'Sin documento en algún pago'] as $key => $label) {
@@ -218,8 +255,21 @@ class ContadorController extends Controller
     public function pagos(Request $request): View|StreamedResponse
     {
         $first = $this->month($request);
-        $allPayments = $this->payments($first);
         $allRefunds = $this->refunds($first);
+        // Una fila por cobro: pagos de reservas y ventas sueltas (sin reserva), en orden de fecha.
+        $allPayments = $this->payments($first)->map(fn (Payment $p) => [
+            'at' => $p->created_at->copy()->timezone(self::TZ), 'kind' => 'Cobro',
+            'code' => $p->booking?->code, 'counter' => false, 'method_code' => $p->paymentMethod?->code,
+            'method' => $p->methodLabel(), 'amount' => (int) $p->amount,
+            'voucher' => $p->voucher_number, 'receipt' => $p->receipt_number,
+            'operation' => $p->mercadoPagoOperation(), 'by' => $p->registeredBy?->name,
+        ])->concat($this->counterSales($first)->map(fn (CounterSale $c) => [
+            'at' => $c->paid_at->copy()->timezone(self::TZ), 'kind' => 'Venta suelta',
+            'code' => $c->code, 'counter' => true, 'method_code' => $c->paymentMethod?->code,
+            'method' => $c->methodLabel(), 'amount' => (int) $c->amount,
+            'voucher' => $c->voucher_number, 'receipt' => $c->receipt_number,
+            'operation' => null, 'by' => $c->registeredBy?->name,
+        ]))->sortBy(fn ($r) => $r['at']->getTimestamp())->values();
 
         // Filtro por forma de cobro: transferencia, pago online, máquina presencial o efectivo.
         $groups = [
@@ -232,17 +282,17 @@ class ContadorController extends Controller
         $inGroup = fn (?string $code, string $key) => in_array($code, $groups[$key][1], true);
         $chips = collect($groups)->map(fn ($g, $key) => [
             'label' => $g[0],
-            'count' => $allPayments->filter(fn (Payment $p) => $inGroup($p->paymentMethod?->code, $key))->count(),
-            'total' => (int) $allPayments->filter(fn (Payment $p) => $inGroup($p->paymentMethod?->code, $key))->sum('amount'),
+            'count' => $allPayments->filter(fn (array $p) => $inGroup($p['method_code'], $key))->count(),
+            'total' => (int) $allPayments->filter(fn (array $p) => $inGroup($p['method_code'], $key))->sum('amount'),
         ]);
-        $payments = $filter ? $allPayments->filter(fn (Payment $p) => $inGroup($p->paymentMethod?->code, $filter))->values() : $allPayments;
+        $payments = $filter ? $allPayments->filter(fn (array $p) => $inGroup($p['method_code'], $filter))->values() : $allPayments;
         $refunds = $filter ? $allRefunds->filter(fn (Refund $r) => $inGroup($r->payment?->paymentMethod?->code, $filter))->values() : $allRefunds;
 
         if ($request->query('export') === 'csv') {
             $this->audit('cobros', $first);
-            $rows = $payments->map(fn (Payment $p) => [
-                $p->created_at->copy()->timezone(self::TZ)->format('d/m/Y H:i'), 'Cobro', $p->booking?->code, $p->methodLabel(), (int) $p->amount,
-                $p->voucher_number, $p->receipt_number, $p->mercadoPagoOperation(), $p->registeredBy?->name, '',
+            $rows = $payments->map(fn (array $p) => [
+                $p['at']->format('d/m/Y H:i'), $p['kind'], $p['code'], $p['method'], $p['amount'],
+                $p['voucher'], $p['receipt'], $p['operation'], $p['by'], '',
             ])->concat($refunds->map(fn (Refund $r) => [
                 $r->created_at->copy()->timezone(self::TZ)->format('d/m/Y H:i'), 'Devolución', $r->payment?->booking?->code, $r->payment?->methodLabel(), -(int) $r->amount,
                 $r->payment?->voucher_number, $r->payment?->receipt_number, $r->payment?->mercadoPagoOperation(), $r->processedBy?->name, $r->reason,

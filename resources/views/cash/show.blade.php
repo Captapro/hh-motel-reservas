@@ -95,6 +95,7 @@
             @endunless
             <a href="{{ route('cash.show', $day->copy()->addDay()->toDateString()) }}">Día siguiente →</a>
             <a href="{{ route('cash.detail', ['date' => $day->format('Y-m-d')]) }}">Detalle de ventas del día</a>
+            <a href="{{ route('cash.counter.index', $day->isToday() ? [] : ['dia' => $day->toDateString()]) }}">🛒 Venta suelta</a>
             @if (auth()->user()?->isAdministrador())
                 <a href="{{ route('cash.shifts') }}">Entregas de turno</a>
                 <a href="{{ route('admin.mercadopago.index', ['mes' => $day->format('Y-m')]) }}">Mercado Pago</a>
@@ -125,7 +126,7 @@
         <div class="kpi in">
             <div class="label">Efectivo del día</div>
             <div class="value">{{ $m($dayCashIn) }}</div>
-            <div class="note">reservas {{ $m($dayCashSales) }} · manual {{ $m($dayCashManual) }}</div>
+            <div class="note">reservas {{ $m($dayCashSales) }}@if ($dayCashCounter) · sueltas {{ $m($dayCashCounter) }}@endif · manual {{ $m($dayCashManual) }}</div>
         </div>
         <div class="kpi out">
             <div class="label">Depósitos y egresos</div>
@@ -171,7 +172,7 @@
                 <details class="more">
                     <summary>Efectivo acumulado de {{ $day->copy()->locale('es')->translatedFormat('F') }}</summary>
                     <table class="g">
-                        <tr><td>Efectivo recibido en reservas</td><td class="n">{{ $m($monthCashSales) }}</td></tr>
+                        <tr><td>Efectivo recibido en reservas y ventas sueltas</td><td class="n">{{ $m($monthCashSales) }}</td></tr>
                         <tr><td>+ Efectivo agregado a mano</td><td class="n">{{ $m($monthIngresos) }}</td></tr>
                         <tr><td>− Depósitos y egresos</td><td class="n">{{ $m($monthEgresos) }}</td></tr>
                         <tr class="total"><td>Total acumulado del mes</td><td class="n">{{ $m($monthCashTotal) }}</td></tr>
@@ -179,11 +180,12 @@
                 </details>
 
                 <details class="more">
-                    <summary>De qué reservas viene lo cobrado</summary>
+                    <summary>De dónde viene lo cobrado</summary>
                     <table class="g">
                         <tr class="{{ $collectedSameDay === 0 ? 'zero' : '' }}"><td>Pagos de estadías de este día</td><td class="n">{{ $m($collectedSameDay) }}</td></tr>
                         <tr class="{{ $collectedAdvance === 0 ? 'zero' : '' }}"><td>Anticipos de reservas futuras</td><td class="n">{{ $m($collectedAdvance) }}</td></tr>
                         <tr class="{{ $collectedLate === 0 ? 'zero' : '' }}"><td>Pagos de estadías de días anteriores</td><td class="n">{{ $m($collectedLate) }}</td></tr>
+                        <tr class="{{ $collectedCounter === 0 ? 'zero' : '' }}"><td>Ventas sueltas (sin reserva){{ $counterCount ? ' · '.$counterCount : '' }}</td><td class="n">{{ $m($collectedCounter) }}</td></tr>
                     </table>
                 @if ($advancePayments->isNotEmpty())
                     <details class="adv">
@@ -234,6 +236,9 @@
                                 {{ $item['label'] }}
                                 @if ($item['code'])
                                     · <a class="code" href="{{ route('reservations.show', $item['code']) }}">{{ $item['code'] }}</a>
+                                @endif
+                                @if ($item['url'] ?? null)
+                                    · <a class="code" href="{{ $item['url']['href'] }}">{{ $item['url']['label'] }}</a>
                                 @endif
                             </span>
                             <span class="amt">{{ $item['kind'] === 'egreso' ? '−' : '+' }}{{ $m($item['amount']) }}</span>

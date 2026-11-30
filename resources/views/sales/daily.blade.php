@@ -93,7 +93,7 @@
         $live = $sold;
         $lodging = $live->sum('price_final');
         $coreSum = $live->sum(fn ($b) => $b->paidCoreExtrasAmount());
-        $extrasSum = $live->sum(fn ($b) => $b->paidAddonsAmount()) - $coreSum;
+        $extrasSum = $live->sum(fn ($b) => $b->paidAddonsAmount()) - $coreSum + $counterTotal;
     @endphp
 
     <div class="topline">
@@ -112,8 +112,8 @@
 
     <div class="cards" style="margin-top:14px;">
         <div class="card count" tabindex="0" data-tip="Estadías del día con su pago completo. No cuenta canceladas, vencidas ni las que aún tienen saldo por pagar."><div class="label">Playrooms vendidos</div><div class="value">{{ $live->count() }}</div></div>
-        <div class="card revenue" tabindex="0" data-tip="Suma, de las estadías vendidas del día, del precio final (ya con descuentos) más los extras pagados."><div class="label">Venta total</div><div class="value">{{ $money($revenue) }}</div></div>
-        <div class="card collected" tabindex="0" data-tip="Pagos aprobados recibidos por las estadías de este día, aunque se hayan cobrado antes por adelantado. Incluye también las que aún tienen saldo."><div class="label">Cobrado de esas ventas</div><div class="value">{{ $money($collected) }}</div></div>
+        <div class="card revenue" tabindex="0" data-tip="Suma, de las estadías vendidas del día, del precio final (ya con descuentos) más los extras pagados, y las ventas sueltas del día (productos sin reserva)."><div class="label">Venta total</div><div class="value">{{ $money($revenue) }}</div></div>
+        <div class="card collected" tabindex="0" data-tip="Pagos aprobados recibidos por las estadías de este día, aunque se hayan cobrado antes por adelantado, más las ventas sueltas del día. Incluye también las que aún tienen saldo."><div class="label">Cobrado de esas ventas</div><div class="value">{{ $money($collected) }}</div></div>
         <div class="card pending" tabindex="0" data-tip="Lo que falta por pagar de las estadías activas del día: precio + extras − lo ya cobrado (nunca menos de 0)."><div class="label">Pendiente</div><div class="value">{{ $money($pending) }}</div></div>
     </div>
 
@@ -157,7 +157,27 @@
                         <td>{{ $booking->originLabel() }}</td>
                     </tr>
                 @endforeach
-                @if ($bookings->isEmpty())
+                @foreach ($counterSales as $sale)
+                    <tr>
+                        <td>{{ $sale->paid_at->timezone('America/Santiago')->format('H:i') }}</td>
+                        <td><a class="code" href="{{ route('cash.counter.index', ['dia' => $day->toDateString()]) }}#{{ $sale->code }}">{{ $sale->code }}</a></td>
+                        <td>—</td>
+                        <td>Venta suelta</td>
+                        <td>{{ $sale->buyer_name ?: '—' }}</td>
+                        <td title="{{ $sale->itemsLabel() }}">{{ \Illuminate\Support\Str::limit($sale->itemsLabel(), 40) }}</td>
+                        <td class="n">{{ $money(0) }}</td>
+                        <td class="n">{{ $money($sale->amount) }}</td>
+                        <td class="n">{{ $money(0) }}</td>
+                        <td class="n"><b>{{ $money($sale->amount) }}</b></td>
+                        <td class="n">{{ $money($sale->amount) }}</td>
+                        <td class="n">—</td>
+                        <td>{{ $groupOf($sale->paymentMethod?->name) }}</td>
+                        <td>{!! e(trim(($sale->voucher_number ? 'V '.$sale->voucher_number : '').' '.($sale->receipt_number ? 'B '.$sale->receipt_number : ''))) ?: '<span class="miss">falta</span>' !!}</td>
+                        <td><span class="pill ok">VENTA SUELTA</span></td>
+                        <td>Mostrador</td>
+                    </tr>
+                @endforeach
+                @if ($bookings->isEmpty() && $counterSales->isEmpty())
                     <tr class="zero"><td colspan="15" style="text-align:center;padding:12px;">Sin reservas asignadas a este día</td></tr>
                 @endif
                 {{-- Filas en blanco para que se vea como hoja de cálculo --}}
@@ -165,7 +185,7 @@
                     <tr class="blank">@for ($c = 0; $c < 16; $c++)<td>&nbsp;</td>@endfor</tr>
                 @endfor
                 <tr class="total">
-                    <td colspan="6">Total del día ({{ $live->count() }} {{ $live->count() === 1 ? 'Playroom' : 'Playrooms' }})</td>
+                    <td colspan="6">Total del día ({{ $live->count() }} {{ $live->count() === 1 ? 'Playroom' : 'Playrooms' }}@if ($counterSales->isNotEmpty()) + {{ $counterSales->count() }} {{ $counterSales->count() === 1 ? 'venta suelta' : 'ventas sueltas' }}@endif)</td>
                     <td class="n">{{ $money($lodging) }}</td><td class="n">{{ $money($extrasSum) }}</td><td class="n">{{ $money($coreSum) }}</td><td class="n">{{ $money($revenue) }}</td>
                     <td class="n">{{ $money($collected) }}</td><td class="n">{{ $money($pending) }}</td><td colspan="4"></td>
                 </tr>

@@ -534,6 +534,9 @@
         </div>
         <div class="topline-toolbar">
             <button type="button" class="compact-toggle" id="price-sheet-btn" onclick="document.getElementById('price-sheet').showModal()">$ Precios</button>
+            @if (auth()->user()?->canAccess('caja'))
+                <a class="compact-toggle" href="{{ route('cash.counter.index') }}" title="Productos o packs que se venden sin Playroom ni reserva">🛒 Venta suelta</a>
+            @endif
             <a class="compact-toggle" href="{{ route('catalog.index') }}" target="_blank" rel="noopener">Ver catálogo ↗</a>
             <button type="button" class="compact-toggle" id="catalog-link-btn" data-room-link="{{ route('catalog.index') }}" data-room-text="Aquí puedes ver todos nuestros Playrooms con fotos y precios, elegir día y hora, y dejar tu reserva confirmada con pago en línea 👇" onclick="hhCopyRoomLink(this)">Copiar link del catálogo</button>
             <div class="wing-filter" id="wing-filter" role="group" aria-label="Filtrar por ala">

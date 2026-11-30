@@ -87,6 +87,8 @@
                                 <td>
                                     @if ($r['booking'] && ! auth()->user()->isContador())<a class="link" href="{{ route('reservations.show', $r['booking']->code) }}">{{ $r['booking']->code }}</a>
                                     @elseif ($r['booking'])<a class="link" href="{{ route('contador.reserva', $r['booking']->code) }}">{{ $r['booking']->code }}</a>
+                                    @elseif (($r['counter_sale'] ?? null) && ! auth()->user()->isContador())<a class="link" href="{{ route('cash.counter.index', ['dia' => $r['counter_sale']->paid_at->timezone('America/Santiago')->toDateString()]) }}#{{ $r['counter_sale']->code }}">{{ $r['counter_sale']->code }}</a>
+                                    @elseif ($r['counter_sale'] ?? null)<span class="mp-muted">{{ $r['counter_sale']->code }}</span>
                                     @elseif ($r['code'])<span class="mp-muted">{{ $r['code'] }}</span>
                                     @else<span class="mp-muted">—</span>@endif
                                 </td>
