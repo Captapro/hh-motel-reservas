@@ -46,10 +46,33 @@ class BookingAddon extends Model
         return [];
     }
 
-    /** Extra core: lo que no es producto ni combo (hora extra, persona adicional, lavandería, upsells). */
+    /**
+     * Consumos escritos a mano (venta pasada, "Agregar cobro después del cierre"): no traen
+     * producto, pero son bebidas o sex shop y van con los extras, no con los extras core.
+     */
+    private const CONSUMO_WORDS = '/cerveza|stella|agua|coca|sprite|fanta|canada dry|bebida|gatorade|jugo|\bgin\b|sangr[ií]a|pisco|vino|espumante|pack|preservativo|lubricante|vibrador|antifaz|dados|lencer[ií]a/iu';
+
+    /** Ajustes del precio de la estadía cargados como consumo: subir de categoría, cambio de pieza, diferencias de tarifa. */
+    private const LODGING_WORDS = '/^sube a\b|cambio de pieza|diferencia (de |por )?estad[ií]a|diferencia a \d+ horas?/iu';
+
+    /** Consumo (producto, combo o escrito a mano): lo que va en «Extras». */
+    public function isConsumo(): bool
+    {
+        return $this->product_id !== null || $this->combo_id !== null
+            || preg_match(self::CONSUMO_WORDS, (string) $this->description) === 1;
+    }
+
+    /** Extra core: lo que no es consumo (hora extra, extensión, lavandería, upsells). */
     public function isCoreExtra(): bool
     {
-        return $this->product_id === null && $this->combo_id === null;
+        return ! $this->isConsumo();
+    }
+
+    /** Parte del precio de la estadía aunque se cobre como consumo (Sube a…, cambio de pieza, diferencias). */
+    public function isLodgingAdjustment(): bool
+    {
+        return $this->product_id === null && $this->combo_id === null
+            && preg_match(self::LODGING_WORDS, (string) $this->description) === 1;
     }
 
     public function booking(): BelongsTo

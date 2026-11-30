@@ -1645,6 +1645,26 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(2, $people->firstWhere('document', Rut::normalize('12.345.678-5'))['visits']);
     }
 
+    public function test_extras_by_month_separates_typed_consumos_extra_guests_and_lodging_adjustments(): void
+    {
+        $booking = $this->booking(['starts_at' => Carbon::parse('2026-10-05 12:00')]);
+        $booking->update(['extra_guests_fee' => 5000]);
+        foreach (['Hora adicional (1 hora)' => 15000, '2 Cerveza Stella + 2 Agua 600 cc' => 6000, 'Sube a MAX' => 6000] as $description => $amount) {
+            BookingAddon::create(['booking_id' => $booking->id, 'description' => $description, 'quantity' => 1, 'amount' => $amount]);
+        }
+        $debit = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
+        Payment::create(['booking_id' => $booking->id, 'payment_method_id' => $debit->id, 'amount' => (int) $booking->price_final + 27000, 'status' => 'aprobado', 'voucher_number' => '1']);
+        $this->travelTo(Carbon::parse('2026-10-20 12:00'));
+        $this->actingAs(User::factory()->create(['role' => 'soporte']));
+
+        $row = $this->get(route('admin.analytics.extras'))->assertOk()->viewData('rows')->last();
+
+        // Antes: la cerveza escrita a mano y el "Sube a" iban a extras core, y la persona adicional no estaba.
+        $this->assertSame(6000, $row['extras']);
+        $this->assertSame(15000 + 5000, $row['core']);
+        $this->assertSame((int) $booking->price_final - 5000 + 6000, $row['lodging']);
+    }
+
     public function test_analytics_compares_a_running_period_with_the_same_stretch_before(): void
     {
         $this->travelTo(Carbon::parse('2026-11-12 23:30', 'America/Santiago'));

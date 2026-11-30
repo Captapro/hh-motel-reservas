@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Services\Analyst\HistoricalDataService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -52,25 +53,40 @@ class ExtrasByMonthController extends Controller
 
     /**
      * Meses del sistema con la misma forma que los de la planilla: estadías pagadas completas,
-     * extras (consumos) y extras core (hora extra, persona adicional, servicios) ya pagados.
+     * extras (consumos, también los escritos a mano y la venta suelta) y extras core (hora
+     * extra, extensiones, lavandería y persona adicional, que el sistema cobra dentro del
+     * precio de la estadía). Subir de categoría y las diferencias de tarifa van con el alojamiento.
      */
     private function systemMonths(): Collection
     {
         $today = now(self::TZ);
+        $monthOf = fn ($at) => $at->copy()->timezone(self::TZ)->format('Y-m');
+
+        $counter = CounterSale::tableReady()
+            ? CounterSale::valid()->whereNotNull('paid_at')->get(['paid_at', 'amount'])
+                ->groupBy(fn (CounterSale $s) => $monthOf($s->paid_at))->map(fn (Collection $g) => (int) $g->sum('amount'))
+            : collect();
 
         return Booking::with(['addons', 'payments'])
             ->whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA'])
             ->where('starts_at', '<=', now())
             ->get()
             ->filter(fn (Booking $b) => $b->isPaidSale())
-            ->groupBy(fn (Booking $b) => $b->starts_at->copy()->timezone(self::TZ)->format('Y-m'))
+            ->groupBy(fn (Booking $b) => $monthOf($b->starts_at))
             ->sortKeys()
-            ->map(function (Collection $g, string $ym) use ($today) {
+            ->map(function (Collection $g, string $ym) use ($today, $counter) {
                 $first = Carbon::parse($ym.'-01', self::TZ);
                 $lastDay = Carbon::parse($g->max(fn (Booking $b) => $b->starts_at->copy()->timezone(self::TZ)->toDateString()));
-                $core = (int) $g->sum(fn (Booking $b) => $b->paidCoreExtrasAmount());
-                $extras = (int) $g->sum(fn (Booking $b) => $b->paidAddonsAmount()) - $core;
-                $lodging = (int) $g->sum('price_final');
+                $lodging = $extras = $core = 0;
+                foreach ($g as $b) {
+                    $paid = $b->paidAddons();
+                    $extraGuests = min((int) $b->extra_guests_fee, (int) $b->price_final);
+                    $adjust = (int) $paid->filter(fn ($a) => $a->isLodgingAdjustment())->sum('amount');
+                    $lodging += (int) $b->price_final - $extraGuests + $adjust;
+                    $extras += (int) $paid->filter(fn ($a) => $a->isConsumo())->sum('amount');
+                    $core += $extraGuests + (int) $paid->filter(fn ($a) => $a->isCoreExtra() && ! $a->isLodgingAdjustment())->sum('amount');
+                }
+                $extras += (int) $counter->get($ym, 0);
 
                 return [
                     'month' => $first,
@@ -94,7 +110,7 @@ class ExtrasByMonthController extends Controller
             ->map(fn (Collection $rows, string $ym) => [
                 'month' => $ym,
                 'stays' => $rows->count(),
-                'extras' => (int) $rows->sum(fn (Booking $b) => $b->paidAddonsAmount()),
+                'extras' => (int) $rows->sum(fn (Booking $b) => $b->paidAddons()->filter(fn ($a) => $a->isConsumo())->sum('amount')),
             ])
             ->filter(fn (array $m) => $m['extras'] > 0 || $m['stays'] > 0)
             ->sortKeys()->values();
