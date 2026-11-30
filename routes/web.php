@@ -230,6 +230,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::post('/reservas/{code}/corregir-venta', [App\Http\Controllers\BookingSaleCorrectionController::class, 'update'])->middleware('role:administrador')->name('bookings.sale_correction');
     Route::post('/reservas/{code}/pagos/{payment}/devolver', [PaymentRefundController::class, 'store'])->middleware('role:administrador')->name('payments.refund');
     Route::post('/reservas/{code}/pagos/{payment}/fecha', [PaymentDateController::class, 'update'])->middleware('role:administrador')->name('payments.date');
+    Route::post('/reservas/{code}/pagos/{payment}/medio', [App\Http\Controllers\PaymentMethodCorrectionController::class, 'update'])->middleware('role:administrador')->name('payments.method');
     Route::put('/pagos/{payment}/documento', [PaymentDocumentController::class, 'update'])->name('payments.document');
     Route::get('/resumen-mensual/{month?}', [MonthlySalesController::class, 'show'])->name('sales.monthly');
     Route::get('/claves', [AccessCodeController::class, 'index'])->name('access_codes.index');

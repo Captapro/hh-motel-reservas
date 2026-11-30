@@ -991,6 +991,35 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(['count' => 1, 'amount' => 6000], $other['ups']);
     }
 
+    public function test_admin_moves_part_of_a_payment_to_another_method_without_changing_the_total(): void
+    {
+        $cash = PaymentMethod::create(['code' => 'efectivo', 'name' => 'Efectivo']);
+        $debit = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
+        PaymentMethod::create(['code' => 'credito', 'name' => 'Crédito']);
+        $booking = $this->booking();
+        $payment = Payment::create(['booking_id' => $booking->id, 'payment_method_id' => $cash->id, 'amount' => 20000, 'status' => 'aprobado', 'receipt_number' => '96614']);
+        $payment->created_at = Carbon::parse('2026-10-05 12:10');
+        $payment->save();
+
+        // Recepción no puede.
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']));
+        $this->post(route('payments.method', [$booking->code, $payment]), ['amount' => 7920, 'payment_method' => 'debito', 'voucher_number' => '269', 'reason' => 'máquina voucher 269'])->assertForbidden();
+
+        // Una parte: pasa a un pago aparte con débito, misma hora; el total no cambia.
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $this->post(route('payments.method', [$booking->code, $payment]), ['amount' => 7920, 'payment_method' => 'debito', 'voucher_number' => '269', 'reason' => 'la máquina tiene voucher 269'])->assertSessionHasNoErrors();
+        $this->assertSame(12080, (int) $payment->fresh()->amount);
+        $split = Payment::where('booking_id', $booking->id)->where('id', '!=', $payment->id)->first();
+        $this->assertSame([7920, $debit->id, '269', '2026-10-05 12:10'], [(int) $split->amount, (int) $split->payment_method_id, $split->voucher_number, $split->created_at->format('Y-m-d H:i')]);
+        $this->assertSame(20000, (int) Payment::where('booking_id', $booking->id)->sum('amount'));
+
+        // El monto completo: cambia el medio del mismo pago.
+        $this->post(route('payments.method', [$booking->code, $split]), ['amount' => 7920, 'payment_method' => 'credito', 'voucher_number' => '269', 'reason' => 'fue con crédito'])->assertSessionHasNoErrors();
+        $this->assertSame('credito', $split->fresh()->paymentMethod->code);
+        $this->assertSame(2, Payment::where('booking_id', $booking->id)->count());
+        $this->assertSame(2, AuditLog::where('action', 'pago.medio')->count());
+    }
+
     public function test_checkin_records_which_upsells_were_offered_and_accepted(): void
     {
         $booking = $this->booking(['guests_count' => 1]);

@@ -682,6 +682,23 @@
                                         <button type="submit" style="border:none;border-radius:7px;padding:8px 14px;font-weight:600;cursor:pointer;">Guardar fecha</button>
                                     </form>
                                 </details>
+                                <details style="margin-top:6px;">
+                                    <summary style="cursor:pointer;color:#9aa;font-size:12.5px;">Corregir medio de pago</summary>
+                                    <form method="POST" action="{{ route('payments.method', ['code' => $booking->code, 'payment' => $payment]) }}" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                                        @csrf
+                                        <label style="font-size:12px;">Monto <input name="amount" type="number" min="1" max="{{ (int) $payment->amount }}" value="{{ (int) $payment->amount }}" required style="width:110px;"></label>
+                                        <select name="payment_method" required>
+                                            <option value="debito">Máquina · Débito</option>
+                                            <option value="credito">Máquina · Crédito</option>
+                                            <option value="efectivo">Efectivo</option>
+                                            <option value="transferencia">Transferencia</option>
+                                        </select>
+                                        <input name="voucher_number" maxlength="30" placeholder="N° voucher" style="width:100px;">
+                                        <input name="reason" required minlength="5" maxlength="255" placeholder="Motivo (ej.: la máquina tiene $7.920 con voucher 269)" style="flex:1;min-width:160px;">
+                                        <button type="submit" style="border:none;border-radius:7px;padding:8px 14px;font-weight:600;cursor:pointer;">Corregir</button>
+                                    </form>
+                                    <p style="font-size:11.5px;color:#888;margin:6px 0 0;">Con el monto completo cambia el medio de este pago. Con una parte, esa parte pasa a un pago aparte con el otro medio, a la misma hora. El total cobrado no cambia.</p>
+                                </details>
                             @endif
                             <form method="POST" action="{{ route('payments.document', $payment) }}" class="pay-docs" @if ($hasDoc) hidden @endif>
                                 @csrf @method('PUT')
