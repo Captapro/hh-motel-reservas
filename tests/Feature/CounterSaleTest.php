@@ -90,6 +90,7 @@ class CounterSaleTest extends TestCase
             '2026_09_10_140000_create_upsell_offers_table.php',
             '2026_10_27_140000_add_show_in_catalog_to_combos.php',
             '2026_11_16_120000_add_upsell_offer_id_to_booking_addons.php',
+            '2026_11_30_150000_create_upsell_impressions_table.php',
             '2026_09_15_233000_add_voucher_receipt_to_payments.php',
             '2026_09_28_120000_add_pass_token_to_bookings_table.php',
             '2026_09_29_100000_add_request_token_to_payments.php',

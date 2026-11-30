@@ -20,6 +20,7 @@ use App\Models\RateRuleWindow;
 use App\Models\Room;
 use App\Models\RoomCategory;
 use App\Models\Staff;
+use App\Models\UpsellImpression;
 use App\Models\UpsellOffer;
 use App\Rules\ValidPhone;
 use App\Services\Booking\AvailabilityChecker;
@@ -180,6 +181,8 @@ class ReservationController extends Controller
             'combo_quantities.*' => ['nullable', 'integer', 'min:0', 'max:20'],
             'accepted_upsells' => ['nullable', 'array'],
             'accepted_upsells.*' => ['integer', 'exists:upsell_offers,id'],
+            'offered_upsells' => ['nullable', 'array'],
+            'offered_upsells.*' => ['integer'],
             'aseo_cleaned_by' => ['nullable', 'string', 'max:100'],
             'aseo_mode' => ['nullable', 'in:limpia,ya_salieron'],
         ]);
@@ -375,6 +378,9 @@ class ReservationController extends Controller
                 $consumption->addCustom($booking, $c['label'], $c['amount'], auth()->id(), $c['offer_id'] ?? null);
             }
         }
+
+        // Qué upsells se le mostraron en el cuadro y cuáles aceptó (tasa de aceptación).
+        UpsellImpression::record($booking->id, $validated['offered_upsells'] ?? [], $validated['accepted_upsells'] ?? [], 'reserva', auth()->id());
 
         try {
             foreach ($upsellCombos as $combo) {

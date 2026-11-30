@@ -9,6 +9,7 @@ use App\Models\BookingGuest;
 use App\Models\Combo;
 use App\Models\Product;
 use App\Models\Room;
+use App\Models\UpsellImpression;
 use App\Models\UpsellOffer;
 use App\Services\Booking\AvailabilityChecker;
 use App\Services\Booking\BookingAllocationService;
@@ -191,6 +192,8 @@ class BookingCheckInController extends Controller
             'combo_quantities.*' => ['nullable', 'integer', 'min:0', 'max:20'],
             'accepted_upsells' => ['nullable', 'array'],
             'accepted_upsells.*' => ['integer', 'exists:upsell_offers,id'],
+            'offered_upsells' => ['nullable', 'array'],
+            'offered_upsells.*' => ['integer'],
             'guest_names' => ['nullable', 'string'],
             'real_arrival' => ['nullable', 'date_format:H:i'],
         ]);
@@ -294,6 +297,7 @@ class BookingCheckInController extends Controller
         $consumption->deductPending($booking, auth()->id());
 
         $this->applyUpsells($booking, $validated['accepted_upsells'] ?? [], $consumption, $availability, $rateRules);
+        UpsellImpression::record($booking->id, $validated['offered_upsells'] ?? [], $validated['accepted_upsells'] ?? [], 'checkin', auth()->id());
 
         $status = match (true) {
             $delay <= 0 => 'Check-in registrado.',

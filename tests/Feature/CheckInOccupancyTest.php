@@ -57,6 +57,7 @@ class CheckInOccupancyTest extends TestCase
             '2026_11_03_100000_add_room_closing_log_and_booked_ends.php',
             '2026_08_20_110001_create_combos_table.php',
             '2026_09_10_140000_create_upsell_offers_table.php',
+            '2026_11_30_150000_create_upsell_impressions_table.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }

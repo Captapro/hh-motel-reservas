@@ -6,10 +6,23 @@
         $money = fn ($n) => '$'.number_format($n, 0, ',', '.');
         $pct = fn ($x) => number_format($x * 100, 0).'%';
     @endphp
+    <style>
+        .dz-notes { margin:0; padding-left:18px; }
+        .dz-notes li { font-size:14px; color:#ddd; line-height:1.55; margin-bottom:8px; }
+        .dz-notes li b { color:#fff; }
+        .tone { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
+        .tone.green { background:#14251c; color:#8fe0ad; border:1px solid #2e6e45; }
+        .tone.yellow { background:#2a2410; color:#f0d98a; border:1px solid #6b5a1e; }
+        .tone.red { background:#2a1418; color:#f0a0ac; border:1px solid #6e2e38; }
+        .tone.gray { background:#1f1f1f; color:#999; border:1px solid #333; }
+        .dz-table td.n small { color:#888; }
+        .dz-base td { opacity:.8; }
+        .dz-wrap { overflow-x:auto; }
+    </style>
 
     @include('admin.analytics._nav', ['on' => 'discounts'])
     <h1>Descuentos y upsells</h1>
-    <p class="sub">{{ $rangeLabel }}. Qué cupones y ofertas se usaron, cuánto costaron y cómo se comparan con las estadías sin descuento; y cuántos upsells se vendieron. Solo estadías del sistema con su pago completo.</p>
+    <p class="sub">{{ $rangeLabel }}. Solo estadías del sistema con su pago completo.</p>
 
     <form class="flt" method="GET" action="{{ route('admin.analytics.discounts') }}">
         <div class="flt-row">
@@ -22,92 +35,155 @@
                 <a class="chip {{ $preset === $p ? 'active' : '' }}" href="{{ route('admin.analytics.discounts', ['preset' => $p]) }}">{{ $pl }}</a>
             @endforeach
             @if ($isLive)
-                <span class="live-note" title="Con un rango que incluye hoy, la página se vuelve a cargar sola cada minuto.">● En vivo · {{ $refreshedAt->format('H:i') }}</span>
+                <span class="live-note" title="Con un rango que incluye hoy, la página se vuelve a cargar sola cada minuto.">● Al día · {{ $refreshedAt->format('H:i') }}</span>
             @endif
         </div>
     </form>
 
+    @if ($all['count'] === 0)
+        <div class="card"><p class="empty">Sin ventas en el rango.</p></div>
+    @else
+
     <div class="an-grid">
-    <div class="card t-orange span2">
-        <h3>Descuentos: cuánto costaron y cómo se comparan</h3>
-        @if ($all['count'] === 0)
-            <p class="empty">Sin ventas en el rango.</p>
-        @else
-            <p class="legend" style="margin:0 0 10px;">{{ $total['count'] }} de {{ $all['count'] }} estadías ({{ $pct($total['count'] / max(1, $all['count'])) }}) usaron descuento, por {{ $money($total['discount']) }}: el {{ number_format($total['discount'] / max(1, $all['sale']) * 100, 1, ',', '.') }}% de la venta.</p>
-            <table class="rank-table ch-table">
-                <thead><tr><th>Descuento</th><th class="n">Estadías</th><th class="n">Descuento dado</th><th class="n">Ticket</th><th class="n">Minutos</th><th class="n">Extras por estadía</th><th class="n">% lun–jue</th><th class="n">¿Cuándo se paga solo?</th></tr></thead>
-                <tbody>
-                @foreach ($byCoupon as $r)
-                    @php $be = $r['net_room'] > 0 ? $r['discount'] / $r['net_room'] : 0; @endphp
-                    <tr>
-                        <td class="nm">{{ $r['label'] }}</td>
-                        <td class="n">{{ $r['count'] }}</td>
-                        <td class="n">{{ $money($r['discount']) }}</td>
-                        <td class="n">{{ $money($r['ticket']) }}</td>
-                        <td class="n">{{ $r['minutes'] }}</td>
-                        <td class="n">{{ $money($r['extras_per_stay']) }}</td>
-                        <td class="n">{{ $pct($r['weekday']) }}</td>
-                        <td class="n">Si {{ number_format($be, 1, ',', '.') }} de {{ $r['count'] }} vinieron solo por el descuento ({{ $pct(min(1, $be / max(1, $r['count']))) }})</td>
-                    </tr>
-                @endforeach
-                <tr style="font-weight:700;">
-                    <td class="nm">Todos los descuentos</td>
-                    <td class="n">{{ $total['count'] }}</td>
-                    <td class="n">{{ $money($total['discount']) }}</td>
-                    <td class="n">{{ $money($total['ticket']) }}</td>
-                    <td class="n">{{ $total['minutes'] }}</td>
-                    <td class="n">{{ $money($total['extras_per_stay']) }}</td>
-                    <td class="n">{{ $pct($total['weekday']) }}</td>
-                    <td class="n">{{ $breakEven ? 'Si '.number_format($breakEven['stays'], 1, ',', '.').' de '.$total['count'].' vinieron solo por el descuento ('.$pct($breakEven['share']).')' : '—' }}</td>
-                </tr>
-                @foreach ([['Sin descuento (todas)', $plain], ['Sin descuento · lun–jue', $plainWeekday]] as [$label, $s])
-                    <tr style="opacity:.85;">
-                        <td class="nm">{{ $label }}</td>
-                        <td class="n">{{ $s['count'] }}</td>
-                        <td class="n">—</td>
-                        <td class="n">{{ $money($s['ticket']) }}</td>
-                        <td class="n">{{ $s['minutes'] }}</td>
-                        <td class="n">{{ $money($s['extras_per_stay']) }}</td>
-                        <td class="n">{{ $pct($s['weekday']) }}</td>
-                        <td class="n">—</td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-            <p class="legend" style="margin-top:8px;"><b>¿Cuándo se paga solo?</b> Un descuento regala plata a los clientes que habrían venido igual, y solo se recupera con los que vinieron <i>porque</i> había descuento. Ejemplo: se regalaron $70.000 en 14 estadías que dejan unos $23.000 cada una. Si 3 de esos 14 vinieron solo por el descuento, esos 3 dejaron unos $70.000 y quedamos empatados; si fueron más de 3, ganamos; si menos, perdimos plata. El sistema no sabe quiénes vinieron por el descuento: la columna dice cuántos tendrían que haber sido, y tú juzgas si es creíble. Sirve para comparar, no para probar. <b>Sin descuento · lun–jue</b> es la comparación más justa para cupones que se usan entre semana. Con pocas estadías el promedio se mueve mucho.</p>
-        @endif
+    <div class="card t-green span2" style="grid-column:1 / -1;">
+        <h3>En resumen</h3>
+        <ul class="dz-notes">
+            @foreach ($notes as $note)
+                <li>{!! $note !!}</li>
+            @endforeach
+        </ul>
     </div>
     </div>
 
+    <div class="an-title">Descuentos</div>
     <div class="an-grid">
-    <div class="card t-orange span2">
-        <h3>Upsells vendidos</h3>
-        <p class="legend" style="margin:0 0 10px;">{{ $upsellTotal['count'] }} {{ $upsellTotal['count'] === 1 ? 'venta' : 'ventas' }} por {{ $money($upsellTotal['amount']) }} ({{ number_format($upsellTotal['share'] * 100, 1, ',', '.') }}% de la venta del rango).</p>
-        <table class="rank-table ch-table">
-            <thead><tr><th>Upsell</th><th>Tipo</th><th class="n">Precio</th><th class="n">Vendidos</th><th class="n">Monto</th><th class="n">Estado</th></tr></thead>
+    <div class="card t-orange" style="grid-column:1 / -1;">
+        <h3>¿Cada descuento trae clientes nuevos?</h3>
+        <div class="dz-wrap">
+        <table class="rank-table ch-table dz-table" style="min-width:900px;">
+            <thead><tr>
+                <th>Descuento</th>
+                <th class="n">Estadías</th>
+                <th class="n">Regalado</th>
+                <th class="n">Clientes nuevos</th>
+                <th class="n">Costo por cliente nuevo</th>
+                <th class="n">Volvieron después</th>
+                <th class="n">Ticket promedio</th>
+                <th class="n">Extras por estadía</th>
+                <th>Veredicto</th>
+            </tr></thead>
             <tbody>
-            @foreach ($upsellRows as $r)
+            @foreach ($byCoupon as $r)
                 <tr>
-                    <td class="nm">{{ $r['name'] }}</td>
-                    <td>{{ $r['type'] }}</td>
-                    <td class="n">{{ $money($r['price']) }}</td>
-                    <td class="n">{{ $r['count'] }}@if ($r['estimated'] > 0) <small title="Antes de marcarlos se cuentan por nombre y precio">({{ $r['estimated'] }} estimados)</small>@endif</td>
-                    <td class="n">{{ $money($r['amount']) }}</td>
-                    <td class="n">{{ $r['active'] ? 'Activo' : 'Pausado' }}</td>
+                    <td class="nm">{{ $r['label'] }}</td>
+                    <td class="n">{{ $r['count'] }}</td>
+                    <td class="n">{{ $money($r['discount']) }}</td>
+                    <td class="n">{{ $r['new'] }} <small>({{ $pct($r['new_share']) }})</small></td>
+                    <td class="n">{{ $r['cost_per_new'] ? $money($r['cost_per_new']) : '—' }}</td>
+                    <td class="n">{{ $r['back'] }} <small>({{ $pct($r['back_share']) }})</small></td>
+                    <td class="n">{{ $money($r['ticket']) }}</td>
+                    <td class="n">{{ $money($r['extras_per_stay']) }}</td>
+                    <td><span class="tone {{ $r['verdict']['tone'] }}">{{ $r['verdict']['text'] }}</span></td>
+                </tr>
+            @endforeach
+            <tr style="font-weight:700;">
+                <td class="nm">Todos los descuentos</td>
+                <td class="n">{{ $total['count'] }}</td>
+                <td class="n">{{ $money($total['discount']) }}</td>
+                <td class="n">{{ $total['new'] }} <small>({{ $pct($total['new_share']) }})</small></td>
+                <td class="n">{{ $total['new'] > 0 ? $money((int) round($total['discount'] / $total['new'])) : '—' }}</td>
+                <td class="n">{{ $total['back'] }} <small>({{ $pct($total['back_share']) }})</small></td>
+                <td class="n">{{ $money($total['ticket']) }}</td>
+                <td class="n">{{ $money($total['extras_per_stay']) }}</td>
+                <td></td>
+            </tr>
+            @foreach ([['Sin descuento (para comparar)', $plain], ['Sin descuento · lunes a jueves', $plainWeekday]] as [$label, $s])
+                <tr class="dz-base">
+                    <td class="nm">{{ $label }}</td>
+                    <td class="n">{{ $s['count'] }}</td>
+                    <td class="n">—</td>
+                    <td class="n">{{ $s['new'] }} <small>({{ $pct($s['new_share']) }})</small></td>
+                    <td class="n">—</td>
+                    <td class="n">{{ $s['back'] }} <small>({{ $pct($s['back_share']) }})</small></td>
+                    <td class="n">{{ $money($s['ticket']) }}</td>
+                    <td class="n">{{ $money($s['extras_per_stay']) }}</td>
+                    <td></td>
                 </tr>
             @endforeach
             </tbody>
         </table>
-        <p class="legend" style="margin-top:8px;">
-            @if ($upsellMarkedSince)
-                Los upsells se marcan exactos desde el {{ \Illuminate\Support\Carbon::parse($upsellMarkedSince)->timezone('America/Santiago')->format('d/m/Y') }}; antes se estiman por nombre y precio (un pack vendido suelto al mismo precio puede contarse como upsell).
-            @else
-                Desde ahora cada upsell aceptado queda marcado en la reserva; lo anterior se estima por nombre y precio (un pack vendido suelto al mismo precio puede contarse como upsell).
-            @endif
-            El sistema no registra cuántas veces se ofreció, así que todavía no hay tasa de aceptación.
+        </div>
+        <p class="legend" style="margin-top:10px;">
+            <b>Cliente nuevo:</b> el titular nunca había venido antes, ni en las planillas de recepción ni en el sistema (se busca por RUT y por cliente).
+            <b>Veredicto:</b> compara el % de clientes nuevos del cupón con el de las estadías sin descuento ({{ $pct($plain['new_share']) }}).
+            <span class="tone green">Trae clientes nuevos</span> = al menos 10 puntos más;
+            <span class="tone yellow">Igual que sin descuento</span> = parecido;
+            <span class="tone red">Lo usan clientes que ya venían</span> = menos (el descuento se lo llevan clientes que igual habrían venido);
+            <span class="tone gray">Pocos datos</span> = menos de 5 estadías.
+            <b>Volvieron después:</b> cuántos regresaron más adelante, con o sin descuento. En el mes en curso todavía es bajo porque no ha pasado tiempo.
         </p>
     </div>
     </div>
+
+    <div class="an-title">Upsells</div>
+    <div class="an-grid">
+    <div class="card t-orange span2">
+        <h3>Ofrecidos y aceptados en el cuadro de recepción</h3>
+        <div class="dz-wrap">
+        <table class="rank-table ch-table dz-table">
+            <thead><tr><th>Upsell</th><th>Tipo</th><th class="n">Ofrecido</th><th class="n">Aceptado</th><th class="n">% que acepta</th><th class="n">Monto</th><th class="n">Estado</th></tr></thead>
+            <tbody>
+            @forelse ($upsellRows as $r)
+                <tr>
+                    <td class="nm">{{ $r['name'] }}</td>
+                    <td>{{ $r['type'] }}</td>
+                    <td class="n">{{ $r['offered'] ?: '—' }}</td>
+                    <td class="n">{{ $r['sold'] }}</td>
+                    <td class="n">{{ $r['offered'] > 0 ? $pct($r['accepted_offered'] / $r['offered']) : '—' }}</td>
+                    <td class="n">{{ $money($r['amount']) }}</td>
+                    <td class="n">{{ $r['active'] ? 'Activo' : 'Pausado' }}</td>
+                </tr>
+            @empty
+                <tr><td colspan="7" class="empty">No hay upsells configurados.</td></tr>
+            @endforelse
+            <tr style="font-weight:700;">
+                <td class="nm">Total</td><td></td>
+                <td class="n">{{ $upsellTotal['offered'] ?: '—' }}</td>
+                <td class="n">{{ $upsellTotal['sold'] }}</td>
+                <td class="n">{{ $upsellTotal['rate'] !== null ? $pct($upsellTotal['rate']) : '—' }}</td>
+                <td class="n">{{ $money($upsellTotal['amount']) }}</td>
+                <td></td>
+            </tr>
+            </tbody>
+        </table>
+        </div>
+        <p class="legend" style="margin-top:8px;">
+            Un upsell cuenta solo cuando recepción lo ofrece en el cuadro «¿Le ofreciste algo al cliente?» (al crear la reserva o en el check-in) y el cliente lo acepta.
+            @if ($impressionsSince)
+                «Ofrecido» se registra desde el {{ \Illuminate\Support\Carbon::parse($impressionsSince)->timezone('America/Santiago')->format('d/m/Y') }}.
+            @else
+                «Ofrecido» se empieza a registrar desde esta versión; por eso todavía sale «—».
+            @endif
+            El cuadro aparece solo cuando la reserva no trae nada cargado.
+        </p>
+    </div>
+
+    <div class="card t-blue">
+        <h3>Vendido fuera del cuadro</h3>
+        <p class="legend" style="margin:0 0 10px;">Recepción lo cargó directo. Es venta, pero no se sabe si se ofreció.</p>
+        <table class="rank-table ch-table dz-table">
+            <thead><tr><th>Qué</th><th class="n">Cantidad</th><th class="n">Monto</th></tr></thead>
+            <tbody>
+            @foreach ($otherSales['packs'] as $p)
+                <tr><td class="nm">{{ $p['name'] }}</td><td class="n">{{ $p['units'] }}</td><td class="n">{{ $money($p['amount']) }}</td></tr>
+            @endforeach
+            <tr><td class="nm">Hora adicional durante la estadía</td><td class="n">{{ $otherSales['hours']['count'] }}</td><td class="n">{{ $money($otherSales['hours']['amount']) }}</td></tr>
+            <tr><td class="nm">Subir de categoría (a mano)</td><td class="n">{{ $otherSales['ups']['count'] }}</td><td class="n">{{ $money($otherSales['ups']['amount']) }}</td></tr>
+            </tbody>
+        </table>
+    </div>
+    </div>
+    @endif
 
     @if ($isLive)
         <script>

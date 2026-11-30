@@ -1812,6 +1812,14 @@
 
             window.hhConfirmUpsell = function (addThem) {
                 form.querySelectorAll('input[name="accepted_upsells[]"]').forEach(i => i.remove());
+                    // Todo lo que se mostró en el cuadro queda registrado como ofrecido (tasa de aceptación).
+                    form.querySelectorAll('input[name="offered_upsells[]"]').forEach(i => i.remove());
+                    overlay.querySelectorAll('.upsell-item').forEach(item => {
+                        if (!item.dataset.kind.startsWith('upsell:')) return;
+                        const off = document.createElement('input');
+                        off.type = 'hidden'; off.name = 'offered_upsells[]'; off.value = item.dataset.id;
+                        form.appendChild(off);
+                    });
                 if (addThem) {
                     overlay.querySelectorAll('.upsell-item.picked').forEach(item => {
                         if (item.dataset.kind.startsWith('upsell:')) {

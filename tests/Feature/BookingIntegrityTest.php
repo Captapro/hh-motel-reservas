@@ -37,6 +37,7 @@ use App\Models\RoomCategory;
 use App\Models\ShiftNote;
 use App\Models\Staff;
 use App\Models\TrackingData;
+use App\Models\UpsellImpression;
 use App\Models\UpsellOffer;
 use App\Models\User;
 use App\Services\Booking\AseoReportService;
@@ -154,6 +155,7 @@ class BookingIntegrityTest extends TestCase
             '2026_11_11_170000_add_checkout_regularized_to_bookings.php',
             '2026_11_16_100000_add_heard_from_to_bookings_table.php',
             '2026_11_16_120000_add_upsell_offer_id_to_booking_addons.php',
+            '2026_11_30_150000_create_upsell_impressions_table.php',
             '2026_11_03_100000_add_room_closing_log_and_booked_ends.php',
         ] as $file) {
             (require database_path('migrations/'.$file))->up();
@@ -943,38 +945,66 @@ class BookingIntegrityTest extends TestCase
     {
         $debit = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
         $coupon = Coupon::create(['code' => 'MORNING ESCAPE', 'internal_name' => 'Morning Escape', 'is_active' => true, 'discount_type' => 'percentage', 'discount_value' => 20]);
+        // El cliente del cupón ya había venido el 28-sep (sin pagar: no entra a la venta, sí al historial).
+        $before = $this->booking(['starts_at' => Carbon::parse('2026-10-12 12:00')]);
+        $before->update(['starts_at' => Carbon::parse('2026-09-28 12:00'), 'ends_at' => Carbon::parse('2026-09-28 13:00')]);
         $withCoupon = $this->booking(['starts_at' => Carbon::parse('2026-10-05 12:00')]);
         $withCoupon->update(['coupon_id' => $coupon->id, 'discount_amount' => 2000, 'price_final' => $withCoupon->price_original - 2000]);
-        $plain = $this->booking(['starts_at' => Carbon::parse('2026-10-05 15:00')]);
+        $newcomer = Customer::create(['name' => 'Cliente Nuevo', 'phone_e164' => '+56911112222']);
+        $plain = $this->booking(['starts_at' => Carbon::parse('2026-10-05 15:00'), 'customer' => $newcomer]);
         $offer = UpsellOffer::create(['name' => '+1 hora más', 'type' => 'time_extension', 'extra_minutes' => 60, 'price' => 7000, 'is_active' => true]);
-        $guessed = UpsellOffer::create(['name' => 'Sube a MAX', 'type' => 'category_upgrade', 'price' => 6000, 'is_active' => true]);
+        UpsellOffer::create(['name' => 'Sube a MAX', 'type' => 'category_upgrade', 'price' => 6000, 'is_active' => true]);
         app(ConsumptionService::class)->addCustom($plain, '+1 hora más', 7000, auth()->id(), $offer->id);
-        // Uno de antes de marcar los upsells: se estima por nombre.
+        // Cargado a mano, sin pasar por el cuadro: es venta, no upsell.
         app(ConsumptionService::class)->addCustom($plain, 'Sube a MAX', 6000, auth()->id());
-        // Un pack: el upsell queda con precio 0 y vale lo que cuesta su combo.
         $pack = Combo::create(['name' => 'Pack Brindis', 'price' => 5000, 'is_active' => true]);
         UpsellOffer::create(['name' => 'Pack Brindis', 'type' => 'combo', 'combo_id' => $pack->id, 'price' => 0, 'is_active' => true]);
-        BookingAddon::create(['booking_id' => $plain->id, 'combo_id' => $pack->id, 'description' => 'Pack Brindis', 'quantity' => 1, 'amount' => 5000]);
+        BookingAddon::create(['booking_id' => $plain->id, 'combo_id' => $pack->id, 'description' => 'Pack Brindis', 'quantity' => 2, 'amount' => 10000]);
         foreach ([$withCoupon, $plain] as $b) {
             Payment::create(['booking_id' => $b->id, 'payment_method_id' => $debit->id, 'amount' => (int) $b->fresh()->price_final + (int) $b->addonsTotal(), 'status' => 'aprobado', 'voucher_number' => $b->code]);
         }
+        // El cuadro se mostró dos veces con «+1 hora más» y se aceptó una.
+        UpsellImpression::record($plain->id, [$offer->id], [$offer->id], 'reserva', null);
+        UpsellImpression::record($withCoupon->id, [$offer->id, 999999], [], 'checkin', null);
+        UpsellImpression::query()->update(['created_at' => Carbon::parse('2026-10-05 16:00')]);
 
         // Solo soporte.
         $this->actingAs(User::factory()->create(['role' => 'administrador']));
         $this->get(route('admin.analytics.discounts'))->assertForbidden();
         $this->actingAs(User::factory()->create(['role' => 'soporte']));
 
-        $page = $this->get(route('admin.analytics.discounts', ['from' => '2026-10-01', 'to' => '2026-10-31']))->assertOk()->assertSee('Descuentos y upsells')->assertSee('Morning Escape');
+        $page = $this->get(route('admin.analytics.discounts', ['from' => '2026-10-01', 'to' => '2026-10-31']))->assertOk()
+            ->assertSee('Descuentos y upsells')->assertSee('Morning Escape')->assertSee('En resumen');
         $row = $page->viewData('byCoupon')->first();
         $this->assertSame('Morning Escape', $row['label']);
-        $this->assertSame(1, $row['count']);
-        $this->assertSame(2000, $row['discount']);
-        $this->assertSame(1, $page->viewData('plain')['count']);
+        $this->assertSame([1, 2000, 0], [$row['count'], $row['discount'], $row['new']]);
+        $this->assertSame('Pocos datos', $row['verdict']['text']);
+        $this->assertSame([1, 1], [$page->viewData('plain')['count'], $page->viewData('plain')['new']]);
+
         $rows = $page->viewData('upsellRows')->keyBy('name');
-        $this->assertSame([1, 0, 7000], [$rows['+1 hora más']['exact'], $rows['+1 hora más']['estimated'], $rows['+1 hora más']['amount']]);
-        $this->assertSame([0, 1, 6000], [$rows['Sube a MAX']['exact'], $rows['Sube a MAX']['estimated'], $rows['Sube a MAX']['amount']]);
-        $this->assertSame([5000, 1, 5000], [$rows['Pack Brindis']['price'], $rows['Pack Brindis']['estimated'], $rows['Pack Brindis']['amount']]);
-        $this->assertSame(3, $page->viewData('upsellTotal')['count']);
+        $this->assertSame([2, 1, 1, 7000], [$rows['+1 hora más']['offered'], $rows['+1 hora más']['accepted_offered'], $rows['+1 hora más']['sold'], $rows['+1 hora más']['amount']]);
+        $this->assertSame(0, $rows['Sube a MAX']['sold']);
+        $this->assertSame(0, $rows['Pack Brindis']['sold']);
+        $this->assertSame([1, 7000, 2], [$page->viewData('upsellTotal')['sold'], $page->viewData('upsellTotal')['amount'], $page->viewData('upsellTotal')['offered']]);
+        $other = $page->viewData('otherSales');
+        $this->assertSame([['name' => 'Pack Brindis', 'units' => 2, 'amount' => 10000]], $other['packs']->all());
+        $this->assertSame(['count' => 1, 'amount' => 6000], $other['ups']);
+    }
+
+    public function test_checkin_records_which_upsells_were_offered_and_accepted(): void
+    {
+        $booking = $this->booking(['guests_count' => 1]);
+        $hour = UpsellOffer::create(['name' => '+1 hora más', 'type' => 'time_extension', 'extra_minutes' => 60, 'price' => 7000, 'is_active' => true]);
+        $other = UpsellOffer::create(['name' => 'Otro', 'type' => 'time_extension', 'extra_minutes' => 30, 'price' => 4000, 'is_active' => true]);
+
+        $this->payRoom($booking)->post('/reservas/'.$booking->code.'/checkin', ['offered_upsells' => [$hour->id, $other->id], 'accepted_upsells' => [$hour->id]])
+            ->assertSessionHasNoErrors();
+
+        $rows = UpsellImpression::where('booking_id', $booking->id)->get()->keyBy('upsell_offer_id');
+        $this->assertCount(2, $rows);
+        $this->assertTrue($rows[$hour->id]->accepted);
+        $this->assertFalse($rows[$other->id]->accepted);
+        $this->assertSame('checkin', $rows[$hour->id]->context);
     }
 
     private function mpWebhook(string $paymentId, string $secret = 'sekret', ?string $signature = null)

@@ -8,9 +8,12 @@ use App\Models\Customer;
 use App\Models\HistoricalSale;
 use App\Models\PaymentMethod;
 use App\Models\RoomCategory;
+use App\Models\UpsellImpression;
 use App\Models\UpsellOffer;
 use App\Services\Analyst\HistoricalDataService;
+use App\Services\Customers\UnifiedCustomerData;
 use App\Services\Marketing\Attribution;
+use App\Support\Rut;
 use App\Support\SalesProjection;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -532,79 +535,158 @@ class AnalyticsController extends Controller
     }
 
     /**
-     * «Descuentos y upsells» (soporte): qué cupones y ofertas se usaron, cuánto costaron y cómo
-     * se comparan con las estadías sin descuento; y cuántos upsells se vendieron y cuánto suman.
-     * Sirve para decidir si un descuento se paga solo (16-nov).
+     * «Descuentos y upsells» (soporte), rehecha el 30-nov para que se entienda a la primera:
+     * arriba conclusiones en palabras simples; por cupón, cuántos eran clientes nuevos (según
+     * planillas + sistema) comparado con las estadías sin descuento; y los upsells contados solo
+     * cuando se ofrecieron y aceptaron en el cuadro, con su tasa de aceptación. Los packs, horas
+     * adicionales y subidas de categoría cargadas a mano van aparte: son venta, no upsell.
      */
     public function discounts(Request $request): View
     {
         [$start, $end, $preset] = $this->resolveRange($request);
+        $money = fn (int $n) => '$'.number_format($n, 0, ',', '.');
+        $pct = fn (float $x) => number_format($x * 100, 0).'%';
 
-        $bookings = Booking::with(['addons', 'payments', 'coupon', 'room.category'])
+        $bookings = Booking::with(['addons.combo', 'payments', 'coupon', 'customer', 'room.category'])
             ->whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA'])
             ->whereBetween('starts_at', [$start->copy()->subDay(), $end->copy()->addDay()])
             ->get()
             ->filter(fn (Booking $b) => $b->isPaidSale() && $this->inRange($b, $start, $end))
             ->values();
 
-        $isWeekday = fn (Booking $b) => in_array($b->starts_at->timezone('America/Santiago')->dayOfWeekIso, [1, 2, 3, 4], true);
-        $stats = function (Collection $c) use ($isWeekday): array {
+        $history = $this->customerHistory($bookings);
+        $isWeekday = fn (Booking $b) => in_array($b->starts_at->copy()->timezone('America/Santiago')->dayOfWeekIso, [1, 2, 3, 4], true);
+        $stats = function (Collection $c) use ($isWeekday, $history): array {
             $n = $c->count();
             $sale = (int) $c->sum(fn (Booking $b) => $b->price_final + $b->paidAddonsAmount());
             $extras = (int) $c->sum(fn (Booking $b) => $b->paidAddonsAmount());
-            $discount = (int) $c->sum('discount_amount');
+            $new = $c->filter(fn (Booking $b) => $history[$b->id]['new'] ?? false)->count();
+            $back = $c->filter(fn (Booking $b) => $history[$b->id]['back'] ?? false)->count();
 
             return [
                 'count' => $n,
-                'discount' => $discount,
-                'list' => (int) $c->sum('price_original'),
+                'discount' => (int) $c->sum('discount_amount'),
                 'sale' => $sale,
                 'ticket' => $n ? (int) round($sale / $n) : 0,
-                'minutes' => $n ? (int) round($c->avg('duration_minutes')) : 0,
                 'extras_per_stay' => $n ? (int) round($extras / $n) : 0,
-                'with_extras' => $n ? $c->filter(fn (Booking $b) => $b->paidAddonsAmount() > 0)->count() / $n : 0,
                 'weekday' => $n ? $c->filter($isWeekday)->count() / $n : 0,
-                'net_room' => $n ? (int) round($c->avg('price_final')) : 0,
+                'new' => $new,
+                'new_share' => $n ? $new / $n : 0,
+                'back' => $back,
+                'back_share' => $n ? $back / $n : 0,
             ];
         };
 
         $discounted = $bookings->filter(fn (Booking $b) => (int) $b->discount_amount > 0)->values();
         $plain = $bookings->filter(fn (Booking $b) => (int) $b->discount_amount === 0)->values();
+        $all = $stats($bookings);
+        $total = $stats($discounted);
+        $plainStats = $stats($plain);
+        $plainWeekday = $stats($plain->filter($isWeekday)->values());
+
+        // Veredicto por cupón: ¿trae más clientes nuevos que una estadía cualquiera sin descuento?
+        $base = $plainStats['new_share'];
+        $verdict = function (array $s) use ($base): array {
+            if ($s['count'] < 5) {
+                return ['tone' => 'gray', 'text' => 'Pocos datos'];
+            }
+            if ($s['new_share'] >= $base + 0.10) {
+                return ['tone' => 'green', 'text' => 'Trae clientes nuevos'];
+            }
+            if ($s['new_share'] < $base - 0.05) {
+                return ['tone' => 'red', 'text' => 'Lo usan clientes que ya venían'];
+            }
+
+            return ['tone' => 'yellow', 'text' => 'Igual que sin descuento'];
+        };
 
         $byCoupon = $discounted
-            ->groupBy(fn (Booking $b) => $b->coupon?->internal_name ?: ($b->coupon_code_snapshot ?: 'Descuento sin cupón (ajuste manual)'))
-            ->map(fn (Collection $g, string $label) => ['label' => $label] + $stats($g))
-            ->sortByDesc('count')->values();
+            ->groupBy(fn (Booking $b) => $b->coupon?->internal_name ?: ($b->coupon_code_snapshot ?: 'Ajuste manual (sin cupón)'))
+            ->map(function (Collection $g, string $label) use ($stats, $verdict) {
+                $s = ['label' => $label] + $stats($g);
+                $s['verdict'] = $verdict($s);
+                $s['cost_per_new'] = $s['new'] > 0 ? (int) round($s['discount'] / $s['new']) : null;
 
-        $total = $stats($discounted);
-        // Cuántas de las estadías con descuento tendrían que ser clientes que no habrían venido sin él
-        // para que el descuento se pague solo (descuento dado ÷ lo que deja cada estadía).
-        $breakEven = fn (array $s) => $s['net_room'] > 0 && $s['count'] > 0 ? ['stays' => round($s['discount'] / $s['net_room'], 1), 'share' => min(1, $s['discount'] / $s['net_room'] / $s['count'])] : null;
+                return $s;
+            })
+            ->sortByDesc('discount')->values();
 
-        // Upsells: exactos (marcados al aceptarlos) y estimados (antes de marcarlos, por nombre y precio).
-        $addons = $bookings->flatMap(fn (Booking $b) => $b->addons);
-        $upsellRows = UpsellOffer::with('combo')->orderBy('display_order')->orderBy('id')->get()->map(function (UpsellOffer $o) use ($addons) {
-            // El precio de un pack es el de su combo (en el upsell queda en 0).
-            $price = $o->type === 'combo' ? (int) ($o->combo?->price ?? $o->price) : (int) $o->price;
-            $exact = $addons->filter(fn ($a) => (int) $a->upsell_offer_id === (int) $o->id);
-            $estimated = $addons->filter(fn ($a) => ! $a->upsell_offer_id && (
-                ($o->type === 'combo' && $o->combo_id && (int) $a->combo_id === (int) $o->combo_id && $a->quantity > 0 && (int) round($a->amount / $a->quantity) === $price)
-                || ($o->type !== 'combo' && ! $a->combo_id && ! $a->product_id && $a->description === $o->name)
-            ));
+        // Upsells de verdad: los aceptados en el cuadro (quedan marcados en el consumo).
+        $addons = $bookings->flatMap(fn (Booking $b) => $b->paidAddons());
+        $impressions = UpsellImpression::whereBetween('created_at', [$start, $end])->get();
+        $upsellRows = UpsellOffer::with('combo')->orderBy('display_order')->orderBy('id')->get()
+            ->map(function (UpsellOffer $o) use ($addons, $impressions) {
+                $sold = $addons->filter(fn ($a) => (int) $a->upsell_offer_id === (int) $o->id);
+                $shown = $impressions->where('upsell_offer_id', $o->id);
 
-            return [
-                'name' => $o->name,
-                'type' => ['category_upgrade' => 'Subir categoría', 'time_extension' => 'Más tiempo', 'combo' => 'Pack'][$o->type] ?? $o->type,
-                'price' => $price,
-                'active' => (bool) $o->is_active,
-                'exact' => $exact->count(),
-                'estimated' => $estimated->count(),
-                'count' => $exact->count() + $estimated->count(),
-                'amount' => (int) $exact->sum('amount') + (int) $estimated->sum('amount'),
-            ];
-        });
-        $upsellStays = $bookings->filter(fn (Booking $b) => $b->addons->contains(fn ($a) => $a->upsell_offer_id));
-        $totalSale = (int) $bookings->sum(fn (Booking $b) => $b->price_final + $b->paidAddonsAmount());
+                return [
+                    'name' => $o->name,
+                    'type' => ['category_upgrade' => 'Subir categoría', 'time_extension' => 'Más tiempo', 'combo' => 'Pack'][$o->type] ?? $o->type,
+                    'active' => (bool) $o->is_active,
+                    'offered' => $shown->count(),
+                    'accepted_offered' => $shown->where('accepted', true)->count(),
+                    'sold' => $sold->count(),
+                    'amount' => (int) $sold->sum('amount'),
+                ];
+            })
+            ->filter(fn (array $r) => $r['active'] || $r['sold'] > 0 || $r['offered'] > 0)
+            ->values();
+        $offeredTotal = (int) $upsellRows->sum('offered');
+        $upsellTotal = [
+            'sold' => (int) $upsellRows->sum('sold'),
+            'amount' => (int) $upsellRows->sum('amount'),
+            'offered' => $offeredTotal,
+            'rate' => $offeredTotal > 0 ? $upsellRows->sum('accepted_offered') / $offeredTotal : null,
+        ];
+
+        // Ventas adicionales que no pasaron por el cuadro (recepción las cargó directo).
+        $loose = $addons->filter(fn ($a) => ! $a->upsell_offer_id);
+        $packs = $loose->filter(fn ($a) => $a->combo_id)
+            ->groupBy(fn ($a) => $a->combo?->name ?? preg_replace('/\s*\(.*$/', '', (string) $a->description))
+            ->map(fn (Collection $g, string $name) => ['name' => $name, 'units' => (int) $g->sum('quantity'), 'amount' => (int) $g->sum('amount')])
+            ->sortByDesc('amount')->values();
+        $hours = $loose->filter(fn ($a) => ! $a->combo_id && ! $a->product_id && preg_match('/^hora (adicional|extra)/iu', (string) $a->description));
+        $ups = $loose->filter(fn ($a) => ! $a->combo_id && ! $a->product_id && preg_match('/^sube a\b/iu', (string) $a->description));
+        $otherSales = [
+            'packs' => $packs,
+            'hours' => ['count' => $hours->count(), 'amount' => (int) $hours->sum('amount')],
+            'ups' => ['count' => $ups->count(), 'amount' => (int) $ups->sum('amount')],
+        ];
+
+        // Conclusiones en palabras simples, de lo más importante a lo menos.
+        $notes = [];
+        if ($all['count'] > 0) {
+            $notes[] = 'Se regalaron <b>'.$money($total['discount']).'</b> en descuentos: '.$total['count'].' de '.$all['count'].' estadías ('.$pct($total['count'] / $all['count']).') usaron uno. Es el '.number_format($total['discount'] / max(1, $all['sale']) * 100, 1, ',', '.').'% de la venta.';
+            if ($plainStats['count'] > 0) {
+                $notes[] = 'Sin descuento, '.$pct($base).' de las estadías son de clientes que vienen por primera vez. Un cupón sirve para atraer gente nueva si supera claramente ese número.';
+            }
+            foreach ($byCoupon->filter(fn ($r) => $r['count'] >= 5)->take(4) as $r) {
+                $line = '<b>'.e($r['label']).'</b>: '.$r['count'].' estadías y '.$money($r['discount']).' regalados. '.$r['new'].' eran clientes nuevos ('.$pct($r['new_share']).')';
+                $line .= match ($r['verdict']['tone']) {
+                    'green' => ', más que sin descuento: está atrayendo gente nueva.',
+                    'red' => ', menos que sin descuento: lo aprovechan sobre todo clientes que igual venían.',
+                    default => ', parecido a sin descuento: no se nota que atraiga más gente nueva.',
+                };
+                if ($r['cost_per_new']) {
+                    $line .= ' Cada cliente nuevo costó '.$money($r['cost_per_new']).' en descuento.';
+                }
+                if ($plainStats['extras_per_stay'] > 0 && $r['extras_per_stay'] < $plainStats['extras_per_stay'] / 2) {
+                    $line .= ' Casi no consumen extras ('.$money($r['extras_per_stay']).' por estadía contra '.$money($plainStats['extras_per_stay']).' sin descuento).';
+                }
+                $notes[] = $line;
+            }
+        }
+        if ($upsellTotal['offered'] > 0) {
+            $notes[] = 'Upsells: el cuadro se mostró con '.$upsellTotal['offered'].' ofertas y se aceptaron '.$upsellRows->sum('accepted_offered').' ('.$pct((float) $upsellTotal['rate']).'). En el rango suman '.$money($upsellTotal['amount']).'.';
+        } else {
+            $notes[] = $upsellTotal['sold'] > 0
+                ? 'Upsells: se aceptaron '.$upsellTotal['sold'].' en el cuadro, por '.$money($upsellTotal['amount']).'. Desde el 30-nov también se cuenta cuántas veces se ofrecen, para sacar el porcentaje que acepta.'
+                : 'Upsells: en el rango nadie aceptó uno en el cuadro. Desde el 30-nov se cuenta cuántas veces se ofrecen, para saber si es que no se ofrecen o que no se aceptan.';
+        }
+        $packUnits = (int) $packs->sum('units');
+        if ($packUnits > 0 || $otherSales['hours']['count'] > 0) {
+            $notes[] = 'Aparte del cuadro, recepción vendió '.$packUnits.' packs ('.$money((int) $packs->sum('amount')).') y '.$otherSales['hours']['count'].' horas adicionales durante la estadía ('.$money($otherSales['hours']['amount']).'). Es venta buena, pero no cuenta como upsell porque no pasó por el cuadro.';
+        }
 
         return view('admin.analytics.discounts', [
             'preset' => $preset,
@@ -613,17 +695,54 @@ class AnalyticsController extends Controller
             'rangeLabel' => $this->rangeLabel($start, $end),
             'isLive' => $end->isFuture() || $end->isToday(),
             'refreshedAt' => now('America/Santiago'),
-            'all' => $stats($bookings),
-            'plain' => $stats($plain),
-            'plainWeekday' => $stats($plain->filter($isWeekday)->values()),
+            'notes' => $notes,
+            'all' => $all,
+            'plain' => $plainStats,
+            'plainWeekday' => $plainWeekday,
             'total' => $total,
             'byCoupon' => $byCoupon,
-            'breakEven' => $breakEven($total),
             'upsellRows' => $upsellRows,
-            'upsellTotal' => ['count' => $upsellRows->sum('count'), 'amount' => $upsellRows->sum('amount'), 'exact' => $upsellRows->sum('exact'), 'share' => $totalSale > 0 ? $upsellRows->sum('amount') / $totalSale : 0],
-            'upsellMarkedSince' => $addons->whereNotNull('upsell_offer_id')->min('created_at'),
-            'upsellStays' => $upsellStays->count(),
+            'upsellTotal' => $upsellTotal,
+            'otherSales' => $otherSales,
+            'impressionsSince' => UpsellImpression::min('created_at'),
         ]);
+    }
+
+    /**
+     * Por cada reserva: si el titular venía por primera vez y si volvió después. Usa el historial
+     * unificado (planillas + sistema, la persona es su RUT) y además las reservas del sistema del
+     * mismo cliente, para quien no tiene RUT válido.
+     *
+     * @return array<int, array{new: bool, back: bool}>
+     */
+    private function customerHistory(Collection $bookings): array
+    {
+        if ($bookings->isEmpty()) {
+            return [];
+        }
+        $tz = 'America/Santiago';
+        $ruts = $bookings->mapWithKeys(fn (Booking $b) => [$b->id => ($b->customer?->rut && Rut::isValid((string) $b->customer->rut)) ? Rut::normalize((string) $b->customer->rut) : null]);
+        $wanted = $ruts->filter()->unique()->flip();
+        $days = collect(app(UnifiedCustomerData::class)->load()['visits'])
+            ->filter(fn (array $v) => isset($wanted[$v['person']]))
+            ->groupBy('person')
+            ->map(fn (Collection $g) => $g->map(fn (array $v) => $v['at']->copy()->timezone($tz)->toDateString())->unique()->values());
+        $own = Booking::whereIn('customer_id', $bookings->pluck('customer_id')->filter()->unique())
+            ->whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA', 'NO_SHOW'])
+            ->where('starts_at', '<=', now())
+            ->get(['id', 'customer_id', 'starts_at'])
+            ->groupBy('customer_id')
+            ->map(fn (Collection $g) => $g->map(fn (Booking $o) => $o->starts_at->copy()->timezone($tz)->toDateString())->unique()->values());
+
+        return $bookings->mapWithKeys(function (Booking $b) use ($ruts, $days, $own, $tz) {
+            $day = $b->starts_at->copy()->timezone($tz)->toDateString();
+            $seen = ($days[$ruts[$b->id]] ?? collect())->concat($own[$b->customer_id] ?? collect());
+
+            return [$b->id => [
+                'new' => ! $seen->contains(fn (string $d) => $d < $day),
+                'back' => $seen->contains(fn (string $d) => $d > $day),
+            ]];
+        })->all();
     }
 
     /**
