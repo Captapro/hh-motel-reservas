@@ -1702,6 +1702,8 @@ class BookingIntegrityTest extends TestCase
             ['source' => 'planilla', 'source_row' => 2, 'sold_on' => '2026-10-02', 'sale_type' => 'EXTRAS', 'amount_main' => 0, 'amount_extras' => 4000],
             ['source' => 'planilla', 'source_row' => 3, 'sold_on' => '2026-10-25', 'sale_type' => 'EXTRAS', 'amount_main' => 0, 'amount_extras' => 10000],
         ]);
+        // Un cobro por daños anotado como «extra core» no es venta de extras (31-oct, $300.000).
+        DB::table('historical_sales')->insert(['source' => 'planilla', 'source_row' => 4, 'sold_on' => '2026-10-31', 'sale_type' => 'EXTRA CORE', 'amount_main' => 300000, 'amount_extras' => 0, 'notes' => 'Reparación por daños inferidos']);
         $booking = $this->booking(['starts_at' => Carbon::parse('2026-11-02 12:00')]);
         BookingAddon::create(['booking_id' => $booking->id, 'description' => '2 Cerveza Stella 330 cc', 'quantity' => 1, 'amount' => 6000]);
         $debit = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
@@ -1716,6 +1718,9 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(50, $nov['change_extras']);
         $this->assertSame('2026-10-02', $nov['compared_to']->toDateString());
         $this->assertSame(6000, $nov['all']);
+        $this->assertSame(4000, $nov['base_all']);
+        $oct = $page->viewData('rows')->first();
+        $this->assertSame([14000, 0], [$oct['extras'], $oct['core']]);
     }
 
     public function test_analytics_compares_a_running_period_with_the_same_stretch_before(): void

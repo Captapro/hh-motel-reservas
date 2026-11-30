@@ -135,46 +135,64 @@
             </div>
         </div>
 
-        <div class="card" style="margin-top:14px; overflow-x:auto;">
+        @php $cur = $rows->last(); @endphp
+        <div class="card" style="margin-top:14px;">
             <h3>Mes a mes</h3>
-            <table class="chart-table" style="min-width:1100px;">
+            @if ($cur && $cur['partial'] && $cur['base_all'] !== null)
+                @php $prevRow = $rows->count() > 1 ? $rows[$rows->count() - 2] : null; @endphp
+                <div class="mm-note">
+                    <b>¿Cómo va {{ mb_strtolower($full($cur['month'])) }}?</b>
+                    Del 1 al {{ $cur['last_day']->format('d') }} lleva <b>{{ $money($cur['all']) }}</b> en extras.
+                    Los mismos días de {{ mb_strtolower($cur['compared_to']->locale('es')->isoFormat('MMMM')) }} (1 al {{ $cur['compared_to']->format('d') }}) sumaron <b>{{ $money($cur['base_all']) }}</b>:
+                    {!! $delta($cur['change_all']) !!}.
+                    @if ($prevRow)
+                        Ojo: {{ mb_strtolower($full($prevRow['month'])) }} completo sumó {{ $money($prevRow['all']) }}; se compara solo hasta el mismo día porque el mes en curso todavía no termina.
+                    @endif
+                </div>
+            @endif
+            <div style="overflow-x:auto;">
+            <table class="chart-table mm-table">
                 <thead><tr>
                     <th style="text-align:left;">Mes</th>
-                    <th style="text-align:right;">Estadías</th>
-                    <th style="text-align:right;" data-tip="Venta de extras (consumos) del mes." tabindex="0">Extras</th>
-                    <th style="text-align:right;" data-tip="Cambio de la venta de extras frente al mes anterior (el mes en curso, frente a los mismos días del anterior)." tabindex="0">vs mes anterior</th>
-                    <th style="text-align:right;" data-tip="Extras ÷ estadías de alojamiento del mes." tabindex="0">Extras por estadía</th>
-                    <th style="text-align:right;" data-tip="Cambio de los extras por estadía frente al mes anterior." tabindex="0">vs mes anterior</th>
-                    <th style="text-align:right;" data-tip="Extras ÷ venta total del mes (alojamiento + todo lo demás)." tabindex="0">% de la venta</th>
-                    <th style="text-align:right;" data-tip="Hora extra + persona adicional + otros servicios (lavandería, toalla, etc.)." tabindex="0">Extras core</th>
-                    <th style="text-align:right;" data-tip="Cambio de los extras core frente al mes anterior (el mes en curso, frente a los mismos días del anterior)." tabindex="0">vs mes anterior</th>
-                    <th style="text-align:right;" data-tip="Extras core ÷ venta total del mes." tabindex="0">% de la venta</th>
-                    <th style="text-align:right;" data-tip="Extras + extras core: todo lo vendido además del alojamiento." tabindex="0">Total extras</th>
-                    <th style="text-align:right;" data-tip="Cambio del total de extras frente al mes anterior (el mes en curso, frente a los mismos días del anterior)." tabindex="0">vs mes anterior</th>
+                    <th>Estadías</th>
+                    <th><span class="xk-sw" style="background:#ff7918;"></span> Extras</th>
+                    <th><span class="xk-sw" style="background:#3b82f6;"></span> Extras core</th>
+                    <th>Total extras</th>
+                    <th>Total por estadía</th>
+                    <th>Comparado con el mes anterior</th>
                 </tr></thead>
                 <tbody>
                 @foreach ($rows as $r)
-                    <tr>
-                        <td>{{ $full($r['month']) }}{{ $r['partial'] ? ' (hasta el '.$r['last_day']->format('d/m').')' : '' }}@if (($r['source'] ?? '') === 'sistema') <span style="color:#9ca3af; font-size:11px;">· sistema</span>@endif</td>
+                    <tr @class(['mm-cur' => $r['partial']])>
+                        <td style="text-align:left;">{{ $full($r['month']) }}@if ($r['partial'])<span class="mm-sub">del 1 al {{ $r['last_day']->format('d/m') }}, va en curso</span>@endif</td>
                         <td class="v">{{ $r['stays'] }}</td>
                         <td class="v">{{ $money($r['extras']) }}</td>
-                        <td class="v">{!! $delta($r['change_extras']) !!}</td>
-                        <td class="v">{{ $money($r['per_stay']) }}</td>
-                        <td class="v">{!! $delta($r['change_per_stay']) !!}</td>
-                        <td class="v">{{ str_replace('.', ',', $r['share']) }}%</td>
                         <td class="v">{{ $money($r['core']) }}</td>
-                        <td class="v">{!! $delta($r['change_core']) !!}</td>
-                        <td class="v">{{ str_replace('.', ',', $r['core_share']) }}%</td>
                         <td class="v"><b>{{ $money($r['all']) }}</b></td>
-                        <td class="v">{!! $delta($r['change_all']) !!}</td>
+                        <td class="v">{{ $money($r['all_per_stay']) }}</td>
+                        <td class="v">
+                            @if ($r['base_all'] === null)
+                                <span style="color:#9ca3af;">primer mes</span>
+                            @else
+                                {!! $delta($r['change_all']) !!}
+                                <span class="mm-sub">antes {{ $money($r['base_all']) }}{{ $r['compared_to'] ? ' (1 al '.$r['compared_to']->format('d/m').')' : '' }}</span>
+                            @endif
+                        </td>
                     </tr>
                 @endforeach
                 </tbody>
             </table>
-            @php $cmp = $rows->firstWhere('compared_to', '!=', null); @endphp
-            @if ($cmp)<p class="legend" style="margin-top:8px;">{{ $full($cmp['month']) }} va en curso: sus "vs mes anterior" comparan con el 1 al {{ $cmp['compared_to']->format('d/m') }}, los mismos días del mes anterior. {{ $label($rows->first()['month']) }} no tiene mes anterior para comparar.</p>@endif
-            <p class="legend" style="margin-top:8px;">Meses de planilla: ventas anotadas por recepción. Meses del sistema: reservas con su pago completo y sus extras pagados. Los pagos fraccionados no se cuentan como extras.</p>
+            </div>
+            <p class="legend" style="margin-top:10px;"><b>Total extras</b> = extras + extras core. <b>Total por estadía</b> = total extras ÷ estadías: sirve para comparar meses con distinta cantidad de clientes. <b>Comparado con el mes anterior</b>: cuánto subió o bajó el total de extras; debajo, cuánto sumó el mes anterior. Los cobros por daños no cuentan como extras. Meses de planilla: lo anotado por recepción; meses del sistema: reservas con su pago completo.</p>
         </div>
+        <style>
+            .mm-note { background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 14px; font-size:13.5px; color:#1f2937; line-height:1.55; margin-bottom:12px; }
+            .mm-table { min-width:820px; }
+            .mm-table th { font-size:10.5px; text-transform:uppercase; letter-spacing:.03em; color:#6b7280; font-weight:600; text-align:right; padding:6px; border-bottom:1px solid #e5e7eb; white-space:nowrap; }
+            .mm-table td { padding:8px 6px; vertical-align:top; }
+            .mm-sub { display:block; font-size:11px; color:#9ca3af; font-family:inherit; }
+            .mm-cur td { background:#f9fafb; }
+        </style>
 
         @if ($system->isNotEmpty())
             <div class="card" style="margin-top:14px;">

@@ -56,6 +56,8 @@ class ExtrasByMonthController extends Controller
                 'change_core' => $base ? $change($m['core'], $base['core']) : null,
                 'change_all' => $base ? $change($all, $base['extras'] + $base['core']) : null,
                 'compared_to' => $m['partial'] && $base ? $base['to'] : null,
+                'base_all' => $base ? $base['extras'] + $base['core'] : null,
+                'all_per_stay' => $m['stays'] ? (int) round($all / $m['stays']) : 0,
             ];
         });
 
@@ -116,7 +118,7 @@ class ExtrasByMonthController extends Controller
             $extraGuests = min((int) $b->extra_guests_fee, (int) $b->price_final);
             $lodging += (int) $b->price_final - $extraGuests + (int) $paid->filter(fn ($a) => $a->isLodgingAdjustment())->sum('amount');
             $extras += (int) $paid->filter(fn ($a) => $a->isConsumo())->sum('amount');
-            $core += $extraGuests + (int) $paid->filter(fn ($a) => $a->isCoreExtra() && ! $a->isLodgingAdjustment())->sum('amount');
+            $core += $extraGuests + (int) $paid->filter(fn ($a) => $a->isCoreExtra() && ! $a->isLodgingAdjustment() && ! $a->isDamageCharge())->sum('amount');
         }
         $extras += $counter;
 

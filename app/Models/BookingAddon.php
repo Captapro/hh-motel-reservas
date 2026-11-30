@@ -69,6 +69,12 @@ class BookingAddon extends Model
     }
 
     /** Parte del precio de la estadía aunque se cobre como consumo (Sube a…, cambio de pieza, diferencias). */
+    /** Cobro por daños o reparación: no es venta de extras (se deja fuera de extras y extras core). */
+    public function isDamageCharge(): bool
+    {
+        return $this->product_id === null && $this->combo_id === null && preg_match('/da[ñn]os?\b|reparaci[oó]n|indemniz/iu', (string) $this->description) === 1;
+    }
+
     public function isLodgingAdjustment(): bool
     {
         return $this->product_id === null && $this->combo_id === null

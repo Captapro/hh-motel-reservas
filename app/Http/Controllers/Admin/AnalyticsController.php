@@ -815,7 +815,7 @@ class AnalyticsController extends Controller
     {
         $lines = HistoricalSale::query()
             ->whereBetween('sold_on', [$start->toDateString(), $end->toDateString()])
-            ->get(['sold_on', 'sale_type', 'detail', 'amount_main', 'amount_extras']);
+            ->get(['sold_on', 'sale_type', 'detail', 'notes', 'amount_main', 'amount_extras']);
         if ($lines->isEmpty()) {
             return null;
         }

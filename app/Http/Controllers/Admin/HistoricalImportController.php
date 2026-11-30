@@ -58,6 +58,7 @@ class HistoricalImportController extends Controller
             'services' => $of($g, 'servicios'),
             'extras' => $of($g, 'extras'),
             'split' => $of($g, 'fraccionado'),
+            'damages' => $of($g, 'danos'),
             'total' => $money($g),
             'cash' => $money($g->where('payment_method', 'efectivo')),
             'card' => $money($g->where('payment_method', 'tarjeta')),

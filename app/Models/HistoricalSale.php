@@ -29,6 +29,9 @@ class HistoricalSale extends Model
     {
         return match (true) {
             $this->sale_type === 'ALOJAMIENTO' => 'alojamiento',
+            // Cobros por daños (p. ej. «Reparación por daños», 31-oct, $300.000 anotado como persona
+            // adicional): no son venta de extras, van aparte para no inflar los extras core.
+            $this->isDamageCharge() => 'danos',
             $this->sale_type === 'EXTRAS' => 'extras',
             $this->sale_type === 'PAGO FRACCIONADO' => 'fraccionado',
             $this->sale_type === 'EXTRA CORE' && str_contains(mb_strtoupper((string) $this->detail), 'HORA EXTRA') => 'hora_extra',
@@ -38,6 +41,11 @@ class HistoricalSale extends Model
             $this->sale_type === 'EXTRA CORE' => 'servicios',
             default => 'otros',
         };
+    }
+
+    public function isDamageCharge(): bool
+    {
+        return preg_match('/da[ñn]os?\b|reparaci[oó]n|indemniz/iu', $this->detail.' '.$this->notes) === 1;
     }
 
     private function isBlankDetail(): bool

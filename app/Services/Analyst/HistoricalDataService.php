@@ -175,7 +175,7 @@ class HistoricalDataService
      */
     public function extrasByMonth(): Collection
     {
-        return HistoricalSale::query()->get(['sold_on', 'sale_type', 'detail', 'amount_main', 'amount_extras'])
+        return HistoricalSale::query()->get(['sold_on', 'sale_type', 'detail', 'notes', 'amount_main', 'amount_extras'])
             ->groupBy(fn (HistoricalSale $s) => $s->sold_on->format('Y-m'))
             ->sortKeys()
             ->map(function (Collection $g, string $ym) {
@@ -201,7 +201,7 @@ class HistoricalDataService
     public function extrasBetween(Carbon $from, Carbon $to): array
     {
         $g = HistoricalSale::query()->whereBetween('sold_on', [$from->toDateString(), $to->toDateString()])
-            ->get(['sold_on', 'sale_type', 'detail', 'amount_main', 'amount_extras']);
+            ->get(['sold_on', 'sale_type', 'detail', 'notes', 'amount_main', 'amount_extras']);
         $of = fn (array $concepts) => (int) $g->filter(fn (HistoricalSale $s) => in_array($s->concept(), $concepts, true))->sum(fn (HistoricalSale $s) => $s->total());
 
         return [
