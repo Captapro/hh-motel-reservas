@@ -44,20 +44,72 @@
             <div class="kpi" tabindex="0" data-tip="Promedio mensual de la venta de extras (consumos), contando solo los meses completos."><div class="k-label">Promedio mensual de extras</div><div class="k-value">{{ $money($complete->isEmpty() ? 0 : $complete->avg('extras')) }}</div><div class="k-delta flat">{{ $complete->count() }} {{ $complete->count() === 1 ? 'mes completo' : 'meses completos' }}</div></div>
         </div>
 
-        <div class="card" style="margin-top:14px;" tabindex="0" data-tip="Todo lo que se vende además del alojamiento, separado: extras (consumos: bebidas, packs, sex shop) y extras core (hora extra, extensiones, persona adicional y servicios).">
+        <div class="card" style="margin-top:14px;">
+            <h3>¿Qué cuenta como extra y qué como extra core?</h3>
+            <div class="xk-grid">
+                <div class="xk xk-extras">
+                    <b><i></i>Extras (consumos)</b>
+                    <p>Productos que el cliente consume o se lleva:</p>
+                    <ul>
+                        <li>Bebidas, cervezas, tragos y agua.</li>
+                        <li>Packs (Brindis, Romance, etc.).</li>
+                        <li>Sex shop: preservativos, lubricantes, juguetes, lencería.</li>
+                        <li>Venta suelta de mostrador, sin reserva.</li>
+                        <li>Consumos escritos a mano en la reserva («2 Stella», «agua»…).</li>
+                    </ul>
+                </div>
+                <div class="xk xk-core">
+                    <b><i></i>Extras core</b>
+                    <p>Servicios que se suman a la estadía:</p>
+                    <ul>
+                        <li>Persona adicional.</li>
+                        <li>Hora adicional y extensiones de tiempo.</li>
+                        <li>Otros servicios que no son productos.</li>
+                    </ul>
+                </div>
+                <div class="xk xk-none">
+                    <b><i></i>No es extra</b>
+                    <p>Va al alojamiento, porque es el precio de la Playroom:</p>
+                    <ul>
+                        <li>Subir de categoría («Sube a MAX»).</li>
+                        <li>Cambio de pieza y diferencias de estadía.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
             <h3>Volumen de extras: consumos y extras core</h3>
-            <p class="legend" style="margin:0 0 10px;"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ff7918;"></span> Extras (consumos) &nbsp; <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3b82f6;"></span> Extras core</p>
+            <p class="legend" style="margin:0 0 10px;"><span class="xk-sw" style="background:#ff7918;"></span> Extras (consumos) &nbsp; <span class="xk-sw" style="background:#3b82f6;"></span> Extras core &nbsp; · &nbsp; El total de cada mes es la suma de los dos.</p>
             @foreach ($rows as $r)
-                <div class="bar-row">
-                    <div class="name">{{ $label($r['month']) }}{{ $r['partial'] ? '*' : '' }}</div>
+                <div class="xv-row">
+                    <div class="xv-name">{{ $label($r['month']) }}{{ $r['partial'] ? '*' : '' }}</div>
                     <div class="bar-track" style="display:flex;">
                         <div class="bar-fill" style="width:{{ round($r['extras'] / $maxAll * 100, 1) }}%; border-radius:5px 0 0 5px;" title="Extras {{ $money($r['extras']) }}"></div>
                         <div class="bar-fill" style="background:#3b82f6; width:{{ round($r['core'] / $maxAll * 100, 1) }}%; border-radius:0 5px 5px 0;" title="Extras core {{ $money($r['core']) }}"></div>
                     </div>
-                    <div class="val" style="min-width:190px;">{{ $money($r['all']) }} <small style="color:#9ca3af;">= {{ $money($r['extras']) }} + {{ $money($r['core']) }}</small></div>
+                    <div class="xv-val"><b>{{ $money($r['all']) }}</b></div>
+                    <div class="xv-split"><span style="color:#c2410c;">{{ $money($r['extras']) }}</span> + <span style="color:#2563eb;">{{ $money($r['core']) }}</span></div>
                 </div>
             @endforeach
+            @if ($rows->contains('partial', true))<p class="legend" style="margin-top:8px;">* mes incompleto (cargado hasta el {{ $rows->last()['last_day']->format('d/m') }}).</p>@endif
         </div>
+        <style>
+            .xk-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+            @media (max-width:900px) { .xk-grid { grid-template-columns:minmax(0, 1fr); } }
+            .xk { border:1px solid #e5e7eb; border-radius:10px; padding:12px 14px; background:#f9fafb; }
+            .xk b { display:flex; align-items:center; gap:7px; font-size:13.5px; color:#111827; }
+            .xk b i { display:inline-block; width:11px; height:11px; border-radius:3px; }
+            .xk-extras b i { background:#ff7918; } .xk-core b i { background:#3b82f6; } .xk-none b i { background:#9ca3af; }
+            .xk p { margin:6px 0 4px; font-size:12.5px; color:#4b5563; }
+            .xk ul { margin:0; padding-left:18px; font-size:12.5px; color:#374151; line-height:1.55; }
+            .xk-sw { display:inline-block; width:10px; height:10px; border-radius:2px; vertical-align:middle; }
+            .xv-row { display:grid; grid-template-columns:72px minmax(0, 1fr) 100px 170px; align-items:center; gap:12px; padding:6px 0; }
+            .xv-name { font-size:12.5px; color:#374151; white-space:nowrap; }
+            .xv-val { text-align:right; font-family:ui-monospace, monospace; font-size:12.5px; color:#111827; white-space:nowrap; }
+            .xv-split { font-family:ui-monospace, monospace; font-size:11.5px; white-space:nowrap; color:#6b7280; }
+            @media (max-width:700px) { .xv-row { grid-template-columns:56px minmax(0, 1fr) 90px; } .xv-split { grid-column:2 / -1; text-align:right; margin-top:-4px; } }
+        </style>
 
         <div class="an-grid" style="margin-top:14px;">
             <div class="card t-orange" tabindex="0" data-tip="Venta de extras (consumos) de cada mes. El mes en curso, si está incompleto, queda más bajo solo porque faltan días.">

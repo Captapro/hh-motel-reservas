@@ -8,15 +8,17 @@
     @endphp
     <style>
         .dz-notes { margin:0; padding-left:18px; }
-        .dz-notes li { font-size:14px; color:#ddd; line-height:1.55; margin-bottom:8px; }
-        .dz-notes li b { color:#fff; }
+        .dz-notes li { font-size:14px; color:#1f2937; line-height:1.6; margin-bottom:8px; }
+        .dz-notes li b { color:#111827; }
         .tone { display:inline-block; padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
-        .tone.green { background:#14251c; color:#8fe0ad; border:1px solid #2e6e45; }
-        .tone.yellow { background:#2a2410; color:#f0d98a; border:1px solid #6b5a1e; }
-        .tone.red { background:#2a1418; color:#f0a0ac; border:1px solid #6e2e38; }
-        .tone.gray { background:#1f1f1f; color:#999; border:1px solid #333; }
-        .dz-table td.n small { color:#888; }
-        .dz-base td { opacity:.8; }
+        .tone.green { background:#ecfdf3; color:#15803d; border:1px solid #bbf7d0; }
+        .tone.yellow { background:#fefce8; color:#a16207; border:1px solid #fde68a; }
+        .tone.red { background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; }
+        .tone.gray { background:#f3f4f6; color:#6b7280; border:1px solid #e5e7eb; }
+        .dz-table { table-layout:auto !important; }
+        .dz-table tr > * { width:auto !important; }
+        .dz-table td.n small { color:#6b7280; }
+        .dz-base td { color:#4b5563 !important; background:#f9fafb; }
         .dz-wrap { overflow-x:auto; }
     </style>
 
