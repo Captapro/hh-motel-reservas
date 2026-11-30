@@ -1665,6 +1665,29 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame((int) $booking->price_final - 5000 + 6000, $row['lodging']);
     }
 
+    public function test_extras_by_month_compares_the_running_month_with_the_same_days_before(): void
+    {
+        DB::table('historical_sales')->insert([
+            ['source' => 'planilla', 'source_row' => 1, 'sold_on' => '2026-10-02', 'sale_type' => 'ALOJAMIENTO', 'amount_main' => 30000, 'amount_extras' => 0],
+            ['source' => 'planilla', 'source_row' => 2, 'sold_on' => '2026-10-02', 'sale_type' => 'EXTRAS', 'amount_main' => 0, 'amount_extras' => 4000],
+            ['source' => 'planilla', 'source_row' => 3, 'sold_on' => '2026-10-25', 'sale_type' => 'EXTRAS', 'amount_main' => 0, 'amount_extras' => 10000],
+        ]);
+        $booking = $this->booking(['starts_at' => Carbon::parse('2026-11-02 12:00')]);
+        BookingAddon::create(['booking_id' => $booking->id, 'description' => '2 Cerveza Stella 330 cc', 'quantity' => 1, 'amount' => 6000]);
+        $debit = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
+        Payment::create(['booking_id' => $booking->id, 'payment_method_id' => $debit->id, 'amount' => (int) $booking->price_final + 6000, 'status' => 'aprobado', 'voucher_number' => '1']);
+        $this->travelTo(Carbon::parse('2026-11-10 12:00'));
+        $this->actingAs(User::factory()->create(['role' => 'soporte']));
+
+        $page = $this->get(route('admin.analytics.extras'))->assertOk()->assertSee('Volumen de extras');
+        $nov = $page->viewData('rows')->last();
+
+        // Antes quedaba "—": noviembre (hasta el 2) contra el 1 y 2 de octubre ($4.000), no contra octubre completo.
+        $this->assertSame(50, $nov['change_extras']);
+        $this->assertSame('2026-10-02', $nov['compared_to']->toDateString());
+        $this->assertSame(6000, $nov['all']);
+    }
+
     public function test_analytics_compares_a_running_period_with_the_same_stretch_before(): void
     {
         $this->travelTo(Carbon::parse('2026-11-12 23:30', 'America/Santiago'));

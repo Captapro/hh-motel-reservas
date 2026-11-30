@@ -197,6 +197,22 @@ class HistoricalDataService
             })->values();
     }
 
+    /** Extras y extras core de la planilla entre dos días (inclusive), para comparar a la misma altura del mes. */
+    public function extrasBetween(Carbon $from, Carbon $to): array
+    {
+        $g = HistoricalSale::query()->whereBetween('sold_on', [$from->toDateString(), $to->toDateString()])
+            ->get(['sold_on', 'sale_type', 'detail', 'amount_main', 'amount_extras']);
+        $of = fn (array $concepts) => (int) $g->filter(fn (HistoricalSale $s) => in_array($s->concept(), $concepts, true))->sum(fn (HistoricalSale $s) => $s->total());
+
+        return [
+            'stays' => $g->where('sale_type', 'ALOJAMIENTO')->count(),
+            'lodging' => $of(['alojamiento']),
+            'extras' => $of(['extras']),
+            'core' => $of(['hora_extra', 'persona_adicional', 'servicios']),
+            'total' => (int) $g->sum(fn (HistoricalSale $s) => $s->total()),
+        ];
+    }
+
     public function summary(Carbon $from, Carbon $to): array
     {
         $lines = HistoricalSale::query()
