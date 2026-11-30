@@ -190,6 +190,7 @@ class HistoricalDataService
                     'lodging' => $of(['alojamiento']),
                     'extras' => $of(['extras']),
                     'core' => $of(['hora_extra', 'persona_adicional', 'servicios']),
+                    'damages' => $of(['danos']),
                     'total' => (int) $g->sum(fn (HistoricalSale $s) => $s->total()),
                     'partial' => $lastDay->lt($first->copy()->endOfMonth()->startOfDay()),
                     'last_day' => $lastDay,

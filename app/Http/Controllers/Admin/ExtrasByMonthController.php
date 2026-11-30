@@ -112,17 +112,18 @@ class ExtrasByMonthController extends Controller
     /** @return array{stays: int, lodging: int, extras: int, core: int, total: int} */
     private function summarize(Collection $bookings, int $counter): array
     {
-        $lodging = $extras = $core = 0;
+        $lodging = $extras = $core = $damages = 0;
         foreach ($bookings as $b) {
             $paid = $b->paidAddons();
             $extraGuests = min((int) $b->extra_guests_fee, (int) $b->price_final);
             $lodging += (int) $b->price_final - $extraGuests + (int) $paid->filter(fn ($a) => $a->isLodgingAdjustment())->sum('amount');
             $extras += (int) $paid->filter(fn ($a) => $a->isConsumo())->sum('amount');
+            $damages += (int) $paid->filter(fn ($a) => $a->isDamageCharge())->sum('amount');
             $core += $extraGuests + (int) $paid->filter(fn ($a) => $a->isCoreExtra() && ! $a->isLodgingAdjustment() && ! $a->isDamageCharge())->sum('amount');
         }
         $extras += $counter;
 
-        return ['stays' => $bookings->count(), 'lodging' => $lodging, 'extras' => $extras, 'core' => $core, 'total' => $lodging + $extras + $core];
+        return ['stays' => $bookings->count(), 'lodging' => $lodging, 'extras' => $extras, 'core' => $core, 'damages' => $damages, 'total' => $lodging + $extras + $core];
     }
 
     private ?Collection $paidBookings = null;

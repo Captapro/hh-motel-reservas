@@ -1720,7 +1720,7 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(6000, $nov['all']);
         $this->assertSame(4000, $nov['base_all']);
         $oct = $page->viewData('rows')->first();
-        $this->assertSame([14000, 0], [$oct['extras'], $oct['core']]);
+        $this->assertSame([14000, 0, 300000], [$oct['extras'], $oct['core'], $oct['damages']]);
     }
 
     public function test_analytics_compares_a_running_period_with_the_same_stretch_before(): void

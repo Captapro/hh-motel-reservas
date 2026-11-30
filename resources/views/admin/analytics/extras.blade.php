@@ -160,6 +160,7 @@
                     <th>Total extras</th>
                     <th>Total por estadía</th>
                     <th>Comparado con el mes anterior</th>
+                    <th class="mm-dmg-h">Daños <span class="mm-sub" style="display:inline;">(aparte)</span></th>
                 </tr></thead>
                 <tbody>
                 @foreach ($rows as $r)
@@ -178,12 +179,13 @@
                                 <span class="mm-sub">antes {{ $money($r['base_all']) }}{{ $r['compared_to'] ? ' (1 al '.$r['compared_to']->format('d/m').')' : '' }}</span>
                             @endif
                         </td>
+                        <td class="v mm-dmg">{{ ($r['damages'] ?? 0) > 0 ? $money($r['damages']) : '—' }}</td>
                     </tr>
                 @endforeach
                 </tbody>
             </table>
             </div>
-            <p class="legend" style="margin-top:10px;"><b>Total extras</b> = extras + extras core. <b>Total por estadía</b> = total extras ÷ estadías: sirve para comparar meses con distinta cantidad de clientes. <b>Comparado con el mes anterior</b>: cuánto subió o bajó el total de extras; debajo, cuánto sumó el mes anterior. Los cobros por daños no cuentan como extras. Meses de planilla: lo anotado por recepción; meses del sistema: reservas con su pago completo.</p>
+            <p class="legend" style="margin-top:10px;"><b>Total extras</b> = extras + extras core. <b>Total por estadía</b> = total extras ÷ estadías: sirve para comparar meses con distinta cantidad de clientes. <b>Comparado con el mes anterior</b>: cuánto subió o bajó el total de extras; debajo, cuánto sumó el mes anterior. <b>Daños</b>: cobros por reparaciones o daños (por ejemplo $300.000 el 31-oct). Se muestran aparte porque no son venta de extras: no se suman al total ni a la comparación. Meses de planilla: lo anotado por recepción; meses del sistema: reservas con su pago completo.</p>
         </div>
         <style>
             .mm-note { background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:10px 14px; font-size:13.5px; color:#1f2937; line-height:1.55; margin-bottom:12px; }
@@ -192,6 +194,7 @@
             .mm-table td { padding:8px 6px; vertical-align:top; }
             .mm-sub { display:block; font-size:11px; color:#9ca3af; font-family:inherit; }
             .mm-cur td { background:#f9fafb; }
+            .mm-table th.mm-dmg-h, .mm-table td.mm-dmg { border-left:1px dashed #e5e7eb; color:#6b7280; }
         </style>
 
         @if ($system->isNotEmpty())
