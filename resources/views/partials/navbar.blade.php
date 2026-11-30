@@ -221,7 +221,8 @@
     @if (auth()->user()->isRecepcion() && ! $hhRound)
         @include('partials.ending-soon-bar')
     @endif
-    @if ((auth()->user()->isRecepcion() || auth()->user()->isAdministrador()) && ! $hhRound)
+    {{-- Soporte no recibe avisos de conversaciones (pedido del usuario, 30-nov): los revisa en Conversaciones. --}}
+    @if ((auth()->user()->isRecepcion() || auth()->user()->isAdministrador()) && ! auth()->user()->isSoporte() && ! $hhRound)
         @include('partials.attention-bar')
     @endif
     @include('partials.id-scanner')
