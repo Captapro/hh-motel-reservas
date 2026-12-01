@@ -37,6 +37,7 @@
 <body>
     <img class="logo" src="{{ asset('images/hh-logo-wide.png') }}?v=2" alt="HH">
 
+    <main id="deck">
     @php $photo = fn ($i) => $photos->isNotEmpty() ? $photos[$i % $photos->count()] : null; $n = 0; @endphp
 
     @forelse ($slides as $slide)
@@ -77,34 +78,67 @@
             <div class="content" style="justify-content:center;"><img src="{{ asset('images/hh-logo-wide.png') }}?v=2" alt="HH" style="height:30vh;"></div>
         </section>
     @endforelse
+    </main>
 
     <div class="dots" id="dots"></div>
     <div class="hint" id="hint">Toca la pantalla para verla completa</div>
 
     <script>
-        const slides = Array.from(document.querySelectorAll('.slide'));
+        // Los cambios (Administración → Pantalla TV, combos, precios, fotos) se traen
+        // sin recargar la página: recargar saca al navegador de pantalla completa.
+        const deck = document.getElementById('deck');
         const dots = document.getElementById('dots');
-        slides.forEach(() => dots.appendChild(document.createElement('i')));
-        let i = -1;
-        const startedAt = Date.now();
-        // Respaldo por si una vuelta es muy larga.
-        setTimeout(() => location.reload(), 15 * 60 * 1000);
-        function next() {
-            if (i >= 0) { slides[i].classList.remove('on'); dots.children[i].classList.remove('on'); }
-            i = (i + 1) % slides.length;
-            // Al terminar cada vuelta, si pasaron 2 minutos se recarga para tomar
-            // cambios de Administración → Pantalla TV, combos y precios.
-            if (i === 0 && Date.now() - startedAt > 120000) { location.reload(); return; }
-            slides[i].classList.add('on'); dots.children[i].classList.add('on');
-            setTimeout(next, (Number(slides[i].dataset.seconds) || 10) * 1000);
+        const hint = document.getElementById('hint');
+        let slides = [], i = -1, lastRefresh = Date.now(), timer = null;
+
+        function build() {
+            slides = Array.from(deck.querySelectorAll('.slide'));
+            dots.innerHTML = '';
+            slides.forEach(() => dots.appendChild(document.createElement('i')));
+            i = -1;
         }
+
+        async function refresh() {
+            lastRefresh = Date.now();
+            try {
+                const res = await fetch(location.href, { cache: 'no-store', credentials: 'same-origin' });
+                if (!res.ok) return false;
+                const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+                const fresh = doc.getElementById('deck');
+                if (!fresh || !fresh.querySelector('.slide')) return false;
+                deck.innerHTML = fresh.innerHTML;
+                build();
+                return true;
+            } catch (e) { return false; }
+        }
+
+        async function next() {
+            if (i >= 0 && slides[i]) { slides[i].classList.remove('on'); dots.children[i]?.classList.remove('on'); }
+            i = (i + 1) % slides.length;
+            // Al terminar cada vuelta, si pasaron 2 minutos se traen los cambios;
+            // si una vuelta es muy larga, igual se revisa cada 15 minutos.
+            if ((i === 0 && Date.now() - lastRefresh > 120000) || Date.now() - lastRefresh > 15 * 60 * 1000) {
+                if (await refresh()) i = 0;
+            }
+            slides[i].classList.add('on'); dots.children[i]?.classList.add('on');
+            timer = setTimeout(next, (Number(slides[i].dataset.seconds) || 10) * 1000);
+        }
+
+        build();
         next();
+
         // Pantalla completa con un toque (los TV y navegadores lo exigen).
+        // Si algo la saca (por ejemplo, una tecla del control), vuelve el aviso y otro toque la recupera.
+        function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
         document.addEventListener('click', () => {
+            if (isFull()) return;
             const el = document.documentElement;
-            (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el);
-            document.getElementById('hint').remove();
-        }, { once: true });
+            const go = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (go) { try { const p = go.call(el); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+        });
+        function syncHint() { hint.style.display = isFull() ? 'none' : ''; }
+        document.addEventListener('fullscreenchange', syncHint);
+        document.addEventListener('webkitfullscreenchange', syncHint);
     </script>
 </body>
 </html>
