@@ -40,7 +40,24 @@ class CouponValidator
             throw new InvalidCouponException('Este cupón es solo para tu primera visita a HH.');
         }
 
-        $today = $startsAt->toDateString();
+        // Con un horario nocturno (ej. 20:00 a 06:00), la madrugada pertenece a la
+        // noche anterior: una llegada el domingo 01:00 cuenta como noche del sábado
+        // para el día de la semana y la vigencia.
+        $time = $startsAt->format('H:i:s');
+        $nightDay = $startsAt->copy();
+        if ($coupon->windowCrossesMidnight()) {
+            if ($time < $coupon->allowed_time_start && $time >= $coupon->allowed_time_end) {
+                throw new InvalidCouponException('Este cupón no aplica a ese horario.');
+            }
+            if ($time < $coupon->allowed_time_end) {
+                $nightDay->subDay();
+            }
+        } elseif ($coupon->allowed_time_start && $coupon->allowed_time_end
+            && ($time < $coupon->allowed_time_start || $time >= $coupon->allowed_time_end)) {
+            throw new InvalidCouponException('Este cupón no aplica a ese horario.');
+        }
+
+        $today = $nightDay->toDateString();
         if ($coupon->starts_at && $today < $coupon->starts_at->toDateString()) {
             throw new InvalidCouponException('Este cupón todavía no comienza su vigencia.');
         }
@@ -48,14 +65,18 @@ class CouponValidator
             throw new InvalidCouponException('Este cupón ya venció.');
         }
 
-        if ($coupon->allowed_weekdays && ! in_array($startsAt->dayOfWeek, $coupon->allowed_weekdays, true)) {
+        if ($coupon->allowed_weekdays && ! in_array($nightDay->dayOfWeek, $coupon->allowed_weekdays, true)) {
             throw new InvalidCouponException('Este cupón no aplica ese día de la semana.');
         }
 
-        if ($coupon->allowed_time_start && $coupon->allowed_time_end) {
-            $time = $startsAt->format('H:i:s');
-            if ($time < $coupon->allowed_time_start || $time >= $coupon->allowed_time_end) {
-                throw new InvalidCouponException('Este cupón no aplica a ese horario.');
+        // Anticipación mínima, medida desde que se hizo la reserva (si ya existe)
+        // o desde ahora: así un cambio posterior no le quita el cupón a quien
+        // reservó a tiempo.
+        if ($coupon->min_lead_hours) {
+            $bookedAt = $excludeBookingId ? Booking::whereKey($excludeBookingId)->value('created_at') : null;
+            $bookedAt = $bookedAt ? Carbon::parse($bookedAt) : now();
+            if ($bookedAt->copy()->addHours($coupon->min_lead_hours)->gt($startsAt)) {
+                throw new InvalidCouponException('Este cupón exige reservar con al menos '.$coupon->min_lead_hours.' horas de anticipación.');
             }
         }
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Coupon;
+use App\Models\RoomCategory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -19,14 +20,14 @@ class CouponController extends Controller
 
     public function create(): View
     {
-        return view('admin.coupons.form', ['coupon' => new Coupon]);
+        return view('admin.coupons.form', ['coupon' => new Coupon, 'categories' => $this->categories()]);
     }
 
     public function edit(Coupon $coupon): View
     {
         abort_if($coupon->auto_apply, 404);
 
-        return view('admin.coupons.form', ['coupon' => $coupon]);
+        return view('admin.coupons.form', ['coupon' => $coupon->load('roomCategories:id'), 'categories' => $this->categories()]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -55,6 +56,9 @@ class CouponController extends Controller
             'allowed_weekdays.*' => ['integer', 'min:0', 'max:6'],
             'allowed_time_start' => ['nullable'],
             'allowed_time_end' => ['nullable'],
+            'min_lead_hours' => ['nullable', 'integer', 'min:1', 'max:720'],
+            'category_ids' => ['nullable', 'array'],
+            'category_ids.*' => ['integer', 'exists:room_categories,id'],
             'max_uses_total' => ['nullable', 'integer', 'min:0'],
             'max_uses_per_customer' => ['nullable', 'integer', 'min:0'],
             'is_stackable' => ['sometimes', 'boolean'],
@@ -70,11 +74,23 @@ class CouponController extends Controller
         $validated['is_public'] = ! $request->boolean('internal_only');
         $validated['allowed_weekdays'] = $request->filled('allowed_weekdays') ? $validated['allowed_weekdays'] : null;
 
-        $old = $coupon->exists ? $coupon->toArray() : null;
+        $categoryIds = $validated['category_ids'] ?? [];
+        unset($validated['category_ids']);
+        $validated['allowed_time_start'] = $validated['allowed_time_start'] ?? null ?: null;
+        $validated['allowed_time_end'] = $validated['allowed_time_end'] ?? null ?: null;
+
+        $old = $coupon->exists ? $coupon->load('roomCategories:id')->toArray() : null;
         $coupon->fill($validated)->save();
+        $coupon->roomCategories()->sync($categoryIds);
+        $coupon->load('roomCategories:id');
         AuditLog::record(auth()->id(), $old ? 'cupon.editar' : 'cupon.crear', 'Coupon', $coupon->id, $old, $coupon->toArray());
 
         return redirect()->route('admin.coupons.index')->with('status', 'Cupón guardado.');
+    }
+
+    private function categories()
+    {
+        return RoomCategory::where('is_active', true)->orderBy('display_order')->get(['id', 'name']);
     }
 
     /** Un cupón ya usado no se borra (queda en el historial de esas reservas): se desactiva. */

@@ -548,9 +548,16 @@
             // new Date('YYYY-MM-DDT12:00:00').getDay() da 0=Dom..6=Sáb, igual
             // que allowed_weekdays en el modelo -- por eso el mediodía fijo,
             // para no depender de la zona horaria del navegador.
-            const weekday = new Date(date + 'T12:00:00').getDay();
+            const hhmm = time.length > 5 ? time.slice(-5) : time;
+            const { timeStart: tStart, timeEnd: tEnd } = hhCouponConstraints;
+            const crosses = tStart && tEnd && tEnd <= tStart;
+            // En un horario nocturno la madrugada cuenta como la noche anterior.
+            const nightShift = crosses && hhmm < tEnd ? -1 : 0;
+            const base = new Date(date + 'T12:00:00');
+            base.setDate(base.getDate() + nightShift);
+            const weekday = base.getDay();
             const weekdayOk = hhCouponConstraints.weekdays.length === 0 || hhCouponConstraints.weekdays.includes(weekday);
-            const timeOk = !hhCouponConstraints.timeStart || !hhCouponConstraints.timeEnd || (time >= hhCouponConstraints.timeStart && time <= hhCouponConstraints.timeEnd);
+            const timeOk = !tStart || !tEnd || (crosses ? (hhmm >= tStart || hhmm < tEnd) : (hhmm >= tStart && hhmm < tEnd));
             if (weekdayOk && timeOk) {
                 warning.classList.remove('show');
             } else {

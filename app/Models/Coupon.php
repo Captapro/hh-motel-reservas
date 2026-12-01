@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'code', 'customer_id', 'origin', 'auto_apply', 'internal_name', 'image_url', 'discount_type', 'discount_value', 'min_amount', 'max_discount_amount',
-    'starts_at', 'ends_at', 'allowed_weekdays', 'allowed_time_start', 'allowed_time_end', 'allowed_durations',
+    'starts_at', 'ends_at', 'allowed_weekdays', 'allowed_time_start', 'allowed_time_end', 'allowed_durations', 'min_lead_hours',
     'max_uses_total', 'max_uses_per_customer', 'is_stackable', 'requires_verification', 'verification_note',
     'min_age', 'is_active', 'is_public', 'included_extra_guests',
 ])]
@@ -32,6 +32,7 @@ class Coupon extends Model
             'min_age' => 'integer',
             'is_active' => 'boolean',
             'included_extra_guests' => 'integer',
+            'min_lead_hours' => 'integer',
         ];
     }
 
@@ -59,10 +60,21 @@ class Coupon extends Model
                 : $days->map(fn ($d) => self::WEEKDAY_LABELS[$d])->implode(', ');
         }
         if ($this->allowed_time_start && $this->allowed_time_end) {
-            $parts[] = substr($this->allowed_time_start, 0, 5).' a '.substr($this->allowed_time_end, 0, 5);
+            $parts[] = substr($this->allowed_time_start, 0, 5).' a '.substr($this->allowed_time_end, 0, 5)
+                .($this->windowCrossesMidnight() ? ' (del día siguiente)' : '');
+        }
+        if ($this->min_lead_hours) {
+            $parts[] = 'reservando con '.$this->min_lead_hours.' h de anticipación';
         }
 
         return implode(' · ', $parts);
+    }
+
+    /** Horario nocturno: "desde 20:00 hasta 06:00" cruza la medianoche. */
+    public function windowCrossesMidnight(): bool
+    {
+        return $this->allowed_time_start && $this->allowed_time_end
+            && substr($this->allowed_time_end, 0, 5) <= substr($this->allowed_time_start, 0, 5);
     }
 
     /** Días de la semana permitidos (0=Dom..6=Sáb), vacío = todos. */

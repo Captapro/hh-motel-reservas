@@ -4,6 +4,7 @@
     @php
         $days = [1 => 'Lun', 2 => 'Mar', 3 => 'Mié', 4 => 'Jue', 5 => 'Vie', 6 => 'Sáb', 0 => 'Dom'];
         $selectedDays = old('allowed_weekdays', $coupon->allowed_weekdays ?? []);
+        $selectedCategories = array_map('intval', old('category_ids', $coupon->exists ? $coupon->roomCategories->pluck('id')->all() : []));
     @endphp
     <h1>{{ $coupon->exists ? 'Editar cupón' : 'Nuevo cupón' }}</h1>
     <p class="sub">{{ $coupon->exists ? $coupon->code : 'Crear una nueva promoción' }}</p>
@@ -61,6 +62,16 @@
             @endforeach
         </div>
 
+        <label>Categorías de Playroom (vacío = todas)</label>
+        <div class="row2" style="flex-wrap:wrap;">
+            @foreach ($categories as $category)
+                <label style="display:flex; align-items:center; gap:6px; font-size:13px; flex:none; margin-right:14px;">
+                    <input type="checkbox" name="category_ids[]" value="{{ $category->id }}" style="width:auto;" @checked(in_array($category->id, $selectedCategories, true))>
+                    {{ $category->name }}
+                </label>
+            @endforeach
+        </div>
+
         <div class="row2">
             <div>
                 <label>Horario desde (opcional)</label>
@@ -71,6 +82,10 @@
                 <input type="time" name="allowed_time_end" value="{{ old('allowed_time_end', $coupon->allowed_time_end) }}">
             </div>
         </div>
+        <p class="sub" style="margin-top:4px;">Para un horario nocturno pon "hasta" menor que "desde" (ej. 20:00 a 06:00): la madrugada cuenta como parte de la noche anterior, también para los días y la vigencia.</p>
+
+        <label>Anticipación mínima en horas (opcional)</label>
+        <input type="number" name="min_lead_hours" min="1" max="720" value="{{ old('min_lead_hours', $coupon->min_lead_hours) }}" placeholder="Ej. 24">
 
         <div class="row2">
             <div>
