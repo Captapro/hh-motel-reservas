@@ -209,116 +209,64 @@ class ComboChoiceTest extends TestCase
         $this->assertSame(7000, (int) $combo->amount_month);
     }
 
-    public function test_the_tv_screen_shows_active_combos_and_qr_codes_without_login(): void
+    private function migrateTvScreen(): void
     {
-        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php'] as $file) {
+        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php', '2026_12_01_130000_add_seconds_to_tv_screen_photos.php'] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
-        auth()->logout();
-        $this->combo->update(['show_in_catalog' => true]);
-        Combo::create(['name' => 'Combo apagado', 'price' => 9000, 'is_active' => false, 'show_in_catalog' => true]);
-        Combo::create(['name' => 'Combo solo recepción', 'price' => 9000, 'is_active' => true, 'show_in_catalog' => false]);
-
-        $this->get('/pantalla')->assertOk()
-            ->assertSee('2 Bebidas')
-            ->assertSee('$3.500')
-            ->assertSee('2 a elegir: Coca-Cola / Fanta / Sprite')
-            ->assertSee('Reserva desde tu celular')
-            ->assertSee('Danos tu opinión')
-            ->assertSee('data:image/png;base64', false)
-            ->assertDontSee('Combo apagado')
-            ->assertDontSee('Combo solo recepción');
     }
 
-    public function test_the_admin_chooses_each_slide_and_its_order_on_the_tv(): void
+    public function test_the_tv_screen_is_only_the_uploaded_images_and_videos(): void
     {
-        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php'] as $file) {
-            (require database_path('migrations/'.$file))->up();
-        }
+        $this->migrateTvScreen();
         $this->combo->update(['show_in_catalog' => true]);
-        $other = Combo::create(['name' => 'Pack Oculto', 'price' => 5000, 'is_active' => true, 'show_in_catalog' => true]);
 
-        // La lista trae cada combo, los dos QR y los mensajes con título.
-        $this->put(route('admin.tv_screen.update'), [
-            'combo_seconds' => 8, 'qr_seconds' => 20, 'combo_cta' => 'Pídelo en recepción',
-            'messages' => [['title' => 'Lunes a jueves 10% off', 'text' => 'En todas las categorías']],
-        ])->assertRedirect()->assertSessionHasNoErrors();
-        $this->get(route('admin.tv_screen.edit'))->assertOk()
-            ->assertSee('Combo · 2 Bebidas')->assertSee('Combo · Pack Oculto')
-            ->assertSee('QR · Reserva desde tu celular')->assertSee('QR · Danos tu opinión')
-            ->assertSee('Mensaje · Lunes a jueves 10% off');
+        // Sin nada subido: solo el logo, sin combos ni QR.
+        auth()->logout();
+        $this->get('/pantalla')->assertOk()->assertSee('hh-logo-wide.png')
+            ->assertDontSee('2 Bebidas')->assertDontSee('Reserva desde tu celular')->assertDontSee('images/rooms/');
 
-        // Opinión primero, luego el mensaje y el combo; Pack Oculto y el QR de reservar apagados.
-        $this->put(route('admin.tv_screen.update'), [
-            'combo_seconds' => 8, 'qr_seconds' => 20, 'combo_cta' => 'Pídelo en recepción',
-            'messages' => [['title' => 'Lunes a jueves 10% off', 'text' => 'En todas las categorías']],
-            'playlist' => [
-                ['key' => 'review', 'on' => '1'],
-                ['key' => 'message:0', 'on' => '1'],
-                ['key' => 'combo:'.$this->combo->id, 'on' => '1'],
-                ['key' => 'combo:'.$other->id],
-                ['key' => 'reserve'],
+        // Una imagen grande se guarda reducida a 1920 px y en JPEG; un video MP4 se guarda tal cual.
+        $this->actingAs(User::first())->post(route('admin.tv_screen.photos.store'), [
+            'photos' => [
+                \Illuminate\Http\UploadedFile::fake()->image('fondo.png', 3000, 2000),
+                \Illuminate\Http\UploadedFile::fake()->create('promo.mp4', 500, 'video/mp4'),
             ],
-        ])->assertRedirect()->assertSessionHasNoErrors();
-
-        auth()->logout();
-        $html = $this->get('/pantalla')->assertOk()
-            ->assertSeeInOrder(['Danos tu opinión', 'Lunes a jueves 10% off', '2 Bebidas'])
-            ->assertSee('Pídelo en recepción')
-            ->assertDontSee('Pack Oculto')
-            ->assertDontSee('Reserva desde tu celular')
-            ->getContent();
-        $this->assertStringContainsString('data-seconds="8"', $html);
-        $this->assertStringContainsString('data-seconds="20"', $html);
-
-        // Un combo nuevo en el catálogo entra encendido al final.
-        Combo::create(['name' => 'Pack Nuevo', 'price' => 4000, 'is_active' => true, 'show_in_catalog' => true]);
-        $this->get('/pantalla')->assertSeeInOrder(['2 Bebidas', 'Pack Nuevo']);
-
-        // Recepción no puede programarla.
-        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('admin.tv_screen.edit'))->assertForbidden();
-    }
-
-    public function test_the_admin_uploads_and_removes_background_photos_for_the_tv(): void
-    {
-        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php'] as $file) {
-            (require database_path('migrations/'.$file))->up();
-        }
-        $this->combo->update(['show_in_catalog' => true]);
-
-        // Una foto grande se guarda reducida a 1920 px y en JPEG.
-        $this->post(route('admin.tv_screen.photos.store'), [
-            'photos' => [\Illuminate\Http\UploadedFile::fake()->image('fondo.png', 3000, 2000), \Illuminate\Http\UploadedFile::fake()->image('otra.jpg', 800, 600)],
         ])->assertRedirect(route('admin.tv_screen.edit'))->assertSessionHasNoErrors();
-        $this->assertSame(2, \App\Models\TvScreenPhoto::count());
-        $photo = \App\Models\TvScreenPhoto::orderBy('id')->first();
-        [$w, $h] = getimagesizefromstring(base64_decode($photo->data));
-        $this->assertSame([1920, 1280], [$w, $h]);
-        $this->assertSame('image/jpeg', $photo->mime);
+        [$image, $video] = \App\Models\TvScreenPhoto::orderBy('id')->get()->all();
+        $this->assertSame([1920, 1280], array_slice(getimagesizefromstring(base64_decode($image->data)), 0, 2));
+        $this->assertSame('image/jpeg', $image->mime);
+        $this->assertTrue($video->isVideo());
 
-        // Un archivo que no es imagen se rechaza.
+        // Un archivo que no es imagen ni video se rechaza.
         $this->post(route('admin.tv_screen.photos.store'), [
             'photos' => [\Illuminate\Http\UploadedFile::fake()->create('nota.pdf', 10, 'application/pdf')],
         ])->assertSessionHasErrors('photos.0');
 
-        $this->get(route('admin.tv_screen.edit'))->assertOk()->assertSee('Fotos de fondo')->assertSee($photo->url(), false);
+        // Video primero y la imagen 25 s.
+        $this->put(route('admin.tv_screen.update'), [
+            'combo_seconds' => 8,
+            'items' => [['id' => $video->id, 'seconds' => ''], ['id' => $image->id, 'seconds' => 25]],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->get(route('admin.tv_screen.edit'))->assertOk()->assertSee('Presentación')->assertDontSee('Mensajes propios');
 
-        // El TV las muestra sin sesión, junto a las de los Playrooms.
         auth()->logout();
-        $html = $this->get('/pantalla')->assertOk()->getContent();
-        $this->assertStringContainsString('/pantalla/foto/'.$photo->id, $html);
-        $this->get('/pantalla/foto/'.$photo->id)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $html = $this->get('/pantalla')->assertOk()
+            ->assertDontSee('2 Bebidas')->assertDontSee('hh-logo-wide.png')->assertDontSee('images/rooms/')
+            ->getContent();
+        $this->assertLessThan(strpos($html, '/pantalla/foto/'.$image->id), strpos($html, '/pantalla/foto/'.$video->id));
+        $this->assertStringContainsString('data-seconds="25"', $html);
+        $this->assertStringContainsString('<video', $html);
 
-        // Solo las propias: desmarcar "también las de los Playrooms".
-        $this->actingAs(User::first())->put(route('admin.tv_screen.update'), ['combo_seconds' => 8, 'qr_seconds' => 20])->assertSessionHasNoErrors();
-        $this->assertFalse(\App\Models\TvScreenSetting::current()->use_room_photos);
-        auth()->logout();
-        $this->assertStringNotContainsString('images/rooms/', $this->get('/pantalla')->getContent());
+        // El archivo se sirve sin sesión, también por partes (videos).
+        $this->get('/pantalla/foto/'.$image->id)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $video->forceFill(['data' => base64_encode(str_repeat('v', 1000))])->save();
+        $this->get('/pantalla/foto/'.$video->id, ['Range' => 'bytes=0-99'])->assertStatus(206)->assertHeader('Content-Length', '100');
 
-        // Recepción no puede subir ni quitar; administración sí quita.
-        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->delete(route('admin.tv_screen.photos.destroy', $photo))->assertForbidden();
-        $this->actingAs(User::first())->delete(route('admin.tv_screen.photos.destroy', $photo))->assertRedirect();
-        $this->assertSame(1, \App\Models\TvScreenPhoto::count());
-        $this->get('/pantalla/foto/'.$photo->id)->assertNotFound();
+        // Recepción no puede programarla; administración quita.
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('admin.tv_screen.edit'))->assertForbidden();
+        $this->delete(route('admin.tv_screen.photos.destroy', $image))->assertForbidden();
+        $this->actingAs(User::first())->delete(route('admin.tv_screen.photos.destroy', $image))->assertRedirect();
+        $this->get('/pantalla/foto/'.$image->id)->assertNotFound();
     }
 }

@@ -4,55 +4,49 @@ namespace App\Http\Controllers;
 
 use App\Models\TvScreenPhoto;
 use App\Models\TvScreenSetting;
-use App\Services\Tv\TvScreenSlides;
-use Endroid\QrCode\Builder\Builder;
-use Endroid\QrCode\Writer\PngWriter;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\File;
 use Illuminate\View\View;
 
 /**
- * Pantalla para el TV de recepción: pasa sola por las diapositivas elegidas en
- * Administración → Pantalla TV (combos del catálogo, QR de reservar y de
- * opinión, mensajes propios). Pública y de solo lectura: muestra lo mismo que
- * el catálogo. Se recarga sola para tomar cambios sin tocar el TV.
+ * Pantalla para el TV de recepción: una presentación solo con las imágenes y
+ * videos subidos en Administración → Pantalla TV, en su orden y con su
+ * duración. Pública y de solo lectura. Toma los cambios sola, sin recargar.
  */
 class TvScreenController extends Controller
 {
-    public function show(TvScreenSlides $slides): View
+    public function show(): View
     {
-        $setting = TvScreenSetting::current();
-
-        // Fondos: las fotos propias subidas en Administración → Pantalla TV y,
-        // si está marcado (o no hay propias), la primera foto de cada Playroom.
-        $own = TvScreenPhoto::listed()->get()->map(fn (TvScreenPhoto $photo) => $photo->url());
-        $rooms = collect(File::glob(public_path('images/rooms/*/1.jpg')))
-            ->map(fn (string $path) => asset(str_replace(public_path().'/', '', $path)));
-        $photos = ($own->isEmpty() || $setting->use_room_photos !== false ? $own->concat($rooms) : $own)->values();
-
         return view('tv.show', [
-            'slides' => $slides->slides($setting),
-            'setting' => $setting,
-            'photos' => $photos,
-            'reserveQr' => $this->qr(route('catalog.index')),
-            'reviewQr' => $this->qr(route('reviews.create')),
+            'setting' => TvScreenSetting::current(),
+            'items' => TvScreenPhoto::listed()->get(),
         ]);
     }
 
-    private function qr(string $url): string
+    /** Imagen o video (público: lo abre el TV sin sesión). Acepta pedidos por partes para los videos. */
+    public function photo(Request $request, TvScreenPhoto $photo): Response
     {
-        $result = (new Builder(writer: new PngWriter, data: $url, size: 1000, margin: 24))->build();
-
-        return $result->getDataUri();
-    }
-
-    /** Foto propia de fondo (pública: la abre el TV sin sesión). */
-    public function photo(TvScreenPhoto $photo): Response
-    {
-        return response(base64_decode($photo->data), 200, [
+        $body = base64_decode($photo->data);
+        $size = strlen($body);
+        $headers = [
             'Content-Type' => $photo->mime,
             'Cache-Control' => 'public, max-age=2592000, immutable',
-        ]);
-    }
+            'Accept-Ranges' => 'bytes',
+        ];
 
+        if (preg_match('/bytes=(\d*)-(\d*)/', (string) $request->header('Range'), $m) && $size > 0) {
+            $start = $m[1] === '' ? max(0, $size - (int) $m[2]) : (int) $m[1];
+            $end = ($m[1] !== '' && $m[2] !== '') ? min((int) $m[2], $size - 1) : $size - 1;
+            if ($start > $end || $start >= $size) {
+                return response('', 416, ['Content-Range' => 'bytes */'.$size]);
+            }
+
+            return response(substr($body, $start, $end - $start + 1), 206, $headers + [
+                'Content-Range' => "bytes {$start}-{$end}/{$size}",
+                'Content-Length' => (string) ($end - $start + 1),
+            ]);
+        }
+
+        return response($body, 200, $headers + ['Content-Length' => (string) $size]);
+    }
 }

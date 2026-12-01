@@ -6,120 +6,123 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\TvScreenPhoto;
 use App\Models\TvScreenSetting;
-use App\Services\Tv\TvScreenSlides;
 use App\Support\TvScreenPhotoFile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-/** Programación de la pantalla del TV: qué diapositivas salen, en qué orden, cuánto duran y mensajes propios. */
+/**
+ * Presentación del TV: imágenes y videos que pasan en loop, en el orden y con
+ * la duración que se elija aquí. Solo administración.
+ */
 class TvScreenSettingController extends Controller
 {
-    public function edit(TvScreenSlides $slides): View
+    public function edit(): View
     {
-        $setting = TvScreenSetting::current();
-
         return view('admin.tv-screen.edit', [
-            'setting' => $setting,
-            'playlist' => $slides->playlist($setting),
-            'photos' => TvScreenPhoto::listed()->get(),
+            'setting' => TvScreenSetting::current(),
+            'items' => TvScreenPhoto::listed()->get(),
         ]);
     }
 
+    /** Guarda el orden y la duración de cada imagen o video, y la duración por defecto. */
     public function update(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'combo_cta' => ['nullable', 'string', 'max:120'],
-            'combo_seconds' => ['required', 'integer', 'min:4', 'max:120'],
-            'qr_seconds' => ['required', 'integer', 'min:4', 'max:120'],
-            'messages' => ['nullable', 'array', 'max:'.TvScreenSetting::MAX_MESSAGES],
-            'messages.*.title' => ['nullable', 'string', 'max:60'],
-            'messages.*.text' => ['nullable', 'string', 'max:200'],
-            'playlist' => ['nullable', 'array'],
-            'playlist.*.key' => ['required', 'string', 'max:40'],
-            'playlist.*.on' => ['nullable', 'boolean'],
+            'combo_seconds' => ['required', 'integer', 'min:2', 'max:600'],
+            'items' => ['nullable', 'array'],
+            'items.*.id' => ['required', 'integer'],
+            'items.*.seconds' => ['nullable', 'integer', 'min:2', 'max:600'],
         ], [
-            'combo_seconds.min' => 'Cada combo tiene que durar al menos 4 segundos.',
-            'qr_seconds.min' => 'Cada QR tiene que durar al menos 4 segundos.',
+            'combo_seconds.min' => 'Cada imagen tiene que durar al menos 2 segundos.',
+            'items.*.seconds.min' => 'Cada imagen o video tiene que durar al menos 2 segundos.',
+            'items.*.seconds.max' => 'Una imagen o video puede durar hasta 600 segundos (10 minutos).',
         ]);
 
         $setting = TvScreenSetting::current();
-        $old = $setting->toArray();
-        $setting->update([
-            'show_combo_contents' => $request->boolean('show_combo_contents'),
-            'use_room_photos' => $request->boolean('use_room_photos'),
-            'combo_cta' => trim((string) ($validated['combo_cta'] ?? '')),
-            'combo_seconds' => $validated['combo_seconds'],
-            'qr_seconds' => $validated['qr_seconds'],
-            // Se guardan las 5 filas en su lugar (aunque estén vacías) para que
-            // 'message:{n}' de la lista siga apuntando al mismo mensaje.
-            'messages' => collect(range(0, TvScreenSetting::MAX_MESSAGES - 1))
-                ->map(fn ($i) => ['title' => trim((string) ($validated['messages'][$i]['title'] ?? '')), 'text' => trim((string) ($validated['messages'][$i]['text'] ?? ''))])
-                ->all(),
-            // Orden y encendido de cada diapositiva, tal como viene la lista.
-            'playlist' => collect($validated['playlist'] ?? [])
-                ->map(fn ($row) => ['key' => $row['key'], 'on' => ! empty($row['on'])])
-                ->unique('key')
-                ->values()
-                ->all(),
-        ]);
-        AuditLog::record(auth()->id(), 'pantalla_tv.programacion', 'TvScreenSetting', $setting->id, $old, $setting->fresh()->toArray());
+        $old = ['seconds' => $setting->combo_seconds, 'items' => TvScreenPhoto::listed()->get(['id', 'position', 'seconds'])->toArray()];
+        $setting->update(['combo_seconds' => $validated['combo_seconds']]);
 
-        return redirect()->route('admin.tv_screen.edit')->with('status', 'Pantalla guardada. El TV la toma en su próxima recarga (máximo 2 minutos).');
-    }
-
-    /** Sube una o varias fotos de fondo (se reducen y se guardan en la base de datos). */
-    public function storePhotos(Request $request): RedirectResponse
-    {
-        $room = TvScreenPhoto::MAX_PHOTOS - TvScreenPhoto::count();
-        $request->validate([
-            'photos' => ['required', 'array', 'min:1', 'max:'.max(1, $room)],
-            'photos.*' => ['file', 'image', 'max:12288'],
-        ], [
-            'photos.required' => 'Elige al menos una foto.',
-            'photos.max' => $room > 0
-                ? 'Puedes subir '.$room.' foto(s) más (máximo '.TvScreenPhoto::MAX_PHOTOS.' en total).'
-                : 'Ya hay '.TvScreenPhoto::MAX_PHOTOS.' fotos. Quita alguna antes de subir otra.',
-            'photos.*.image' => 'Uno de los archivos no es una imagen (usa JPG o PNG).',
-            'photos.*.max' => 'Una de las fotos pesa más de 12 MB.',
-        ]);
-        if ($room <= 0) {
-            return back()->withErrors(['photos' => 'Ya hay '.TvScreenPhoto::MAX_PHOTOS.' fotos. Quita alguna antes de subir otra.']);
-        }
-
-        $position = (int) TvScreenPhoto::max('position');
-        $added = 0;
-        $failed = 0;
-        foreach ($request->file('photos') as $file) {
-            $prepared = TvScreenPhotoFile::prepare((string) file_get_contents($file->getRealPath()));
-            if (! $prepared) {
-                $failed++;
-
+        $known = TvScreenPhoto::listed()->get()->keyBy('id');
+        foreach (array_values($validated['items'] ?? []) as $i => $row) {
+            $item = $known->get((int) $row['id']);
+            if (! $item) {
                 continue;
             }
-            $photo = TvScreenPhoto::create([
+            // En una imagen, vacío = la duración por defecto; en un video, hasta que termine.
+            $item->forceFill(['position' => $i + 1, 'seconds' => $row['seconds'] ?? null])->save();
+        }
+
+        AuditLog::record(auth()->id(), 'pantalla_tv.programacion', 'TvScreenSetting', $setting->id, $old, [
+            'seconds' => $setting->combo_seconds,
+            'items' => TvScreenPhoto::listed()->get(['id', 'position', 'seconds'])->toArray(),
+        ]);
+
+        return redirect()->route('admin.tv_screen.edit')->with('status', 'Presentación guardada. El TV la toma al terminar la vuelta (máximo 2 minutos).');
+    }
+
+    /** Sube imágenes (se reducen) y videos (tal cual, hasta 12 MB). */
+    public function storePhotos(Request $request): RedirectResponse
+    {
+        $room = TvScreenPhoto::MAX_ITEMS - TvScreenPhoto::count();
+        if ($room <= 0) {
+            return back()->withErrors(['photos' => 'Ya hay '.TvScreenPhoto::MAX_ITEMS.' archivos. Quita alguno antes de subir otro.']);
+        }
+        $request->validate([
+            'photos' => ['required', 'array', 'min:1', 'max:'.$room],
+            'photos.*' => ['file', 'mimetypes:image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime', 'max:'.TvScreenPhoto::MAX_VIDEO_KB],
+        ], [
+            'photos.required' => 'Elige al menos una imagen o video.',
+            'photos.max' => 'Puedes subir '.$room.' archivo(s) más (máximo '.TvScreenPhoto::MAX_ITEMS.' en total).',
+            'photos.*.mimetypes' => 'Uno de los archivos no es una imagen (JPG, PNG) ni un video (MP4).',
+            'photos.*.max' => 'Uno de los archivos pesa más de 12 MB. Acorta o comprime el video.',
+        ]);
+
+        $videos = TvScreenPhoto::where('mime', 'like', 'video/%')->count();
+        $position = (int) TvScreenPhoto::max('position');
+        $added = 0;
+        $skipped = [];
+        foreach ($request->file('photos') as $file) {
+            $contents = (string) file_get_contents($file->getRealPath());
+            if (str_starts_with((string) $file->getMimeType(), 'video/')) {
+                if ($videos >= TvScreenPhoto::MAX_VIDEOS) {
+                    $skipped[] = $file->getClientOriginalName().' (máximo '.TvScreenPhoto::MAX_VIDEOS.' videos)';
+
+                    continue;
+                }
+                $prepared = [$contents, $file->getMimeType()];
+                $videos++;
+            } else {
+                $prepared = TvScreenPhotoFile::prepare($contents);
+                if (! $prepared) {
+                    $skipped[] = $file->getClientOriginalName().' (no se pudo leer; guárdala como JPG)';
+
+                    continue;
+                }
+            }
+            $item = TvScreenPhoto::create([
                 'mime' => $prepared[1],
                 'data' => base64_encode($prepared[0]),
                 'position' => ++$position,
                 'user_id' => auth()->id(),
             ]);
-            AuditLog::record(auth()->id(), 'pantalla_tv.foto_subida', 'TvScreenPhoto', $photo->id, [], ['position' => $photo->position]);
+            AuditLog::record(auth()->id(), 'pantalla_tv.foto_subida', 'TvScreenPhoto', $item->id, [], ['position' => $item->position, 'mime' => $item->mime]);
             $added++;
         }
 
-        $message = $added === 1 ? 'Foto agregada.' : $added.' fotos agregadas.';
-        if ($failed > 0) {
-            $message .= ' '.$failed.' no se pudo(eron) leer; prueba guardándola(s) como JPG.';
+        $message = $added === 1 ? '1 archivo agregado al final.' : $added.' archivos agregados al final.';
+        if ($skipped) {
+            $message .= ' No se subió: '.implode('; ', $skipped).'.';
         }
 
-        return redirect()->route('admin.tv_screen.edit')->with('status', $message.' El TV las toma al terminar la vuelta (máximo 2 minutos).');
+        return redirect()->route('admin.tv_screen.edit')->with('status', $message.' El TV lo toma al terminar la vuelta (máximo 2 minutos).');
     }
 
     public function destroyPhoto(TvScreenPhoto $photo): RedirectResponse
     {
-        AuditLog::record(auth()->id(), 'pantalla_tv.foto_quitada', 'TvScreenPhoto', $photo->id, ['position' => $photo->position], []);
+        AuditLog::record(auth()->id(), 'pantalla_tv.foto_quitada', 'TvScreenPhoto', $photo->id, ['position' => $photo->position, 'mime' => $photo->mime], []);
         $photo->delete();
 
-        return redirect()->route('admin.tv_screen.edit')->with('status', 'Foto quitada. El TV deja de mostrarla al terminar la vuelta (máximo 2 minutos).');
+        return redirect()->route('admin.tv_screen.edit')->with('status', 'Quitado de la presentación. El TV deja de mostrarlo al terminar la vuelta (máximo 2 minutos).');
     }
 }
