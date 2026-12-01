@@ -129,6 +129,10 @@
         @media (hover: hover) { .slides { cursor: grab; } .slides.dragging { cursor: grabbing; } }
         .slide { flex: 0 0 100%; scroll-snap-align: center; display: block; aspect-ratio: 4 / 5; overflow: hidden; }
         .slide img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        /* Fotos verticales (celular): se ven completas, con la misma foto difuminada de fondo. */
+        .slide.tall { position: relative; background: #16130f; }
+        .slide.tall img.main { position: relative; object-fit: contain; }
+        .slide.tall img.blur { position: absolute; inset: 0; object-fit: cover; filter: blur(24px) brightness(.55); transform: scale(1.15); }
         .slide video { width: 100%; height: 100%; object-fit: contain; background: #16130f; display: block; }
         @media (min-width: 620px) { .slide { aspect-ratio: 16 / 9; } }
         /* Con un video a la vista se apaga el velo y el título, para no tapar los controles. */
@@ -378,9 +382,9 @@
                         <div class="slides" data-slides>
                             @foreach ($media as $item)
                                 @if ($item['type'] === 'photo')
-                                    <div class="slide"><img src="{{ \App\Support\Img::url($item['url'], 960) }}" alt="Foto {{ $category->name }}" width="960" height="1200" loading="lazy" decoding="async"></div>
+                                    <div class="slide"><img class="main" src="{{ \App\Support\Img::url($item['url'], 960) }}" alt="Foto {{ $category->name }}" width="960" height="1200" loading="lazy" decoding="async"></div>
                                 @else
-                                    <div class="slide is-video"><video src="{{ $item['url'] }}" controls playsinline preload="none"></video></div>
+                                    <div class="slide is-video"><video src="{{ $item['url'] }}#t=0.1" controls playsinline preload="metadata"></video></div>
                                 @endif
                             @endforeach
                         </div>
@@ -674,5 +678,20 @@
         })();
     </script>
     @include('catalog._welcome-offer')
+<script>
+    // Las fotos verticales se muestran completas (sin recortar) con un fondo difuminado.
+    document.querySelectorAll('.slide img.main').forEach(function (img) {
+        function check() {
+            if (!img.naturalWidth || img.naturalHeight < img.naturalWidth * 1.15) return;
+            var slide = img.parentNode;
+            if (slide.classList.contains('tall')) return;
+            var blur = document.createElement('img');
+            blur.className = 'blur'; blur.alt = ''; blur.setAttribute('aria-hidden', 'true'); blur.src = img.currentSrc || img.src;
+            slide.insertBefore(blur, img);
+            slide.classList.add('tall');
+        }
+        if (img.complete) check(); else img.addEventListener('load', check, { once: true });
+    });
+</script>
 </body>
 </html>
