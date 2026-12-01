@@ -211,7 +211,7 @@ class ComboChoiceTest extends TestCase
 
     public function test_the_tv_screen_shows_active_combos_and_qr_codes_without_login(): void
     {
-        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php'] as $file) {
+        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php'] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
         auth()->logout();
@@ -232,7 +232,7 @@ class ComboChoiceTest extends TestCase
 
     public function test_the_admin_chooses_each_slide_and_its_order_on_the_tv(): void
     {
-        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php'] as $file) {
+        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php'] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
         $this->combo->update(['show_in_catalog' => true]);
@@ -277,5 +277,48 @@ class ComboChoiceTest extends TestCase
 
         // Recepción no puede programarla.
         $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('admin.tv_screen.edit'))->assertForbidden();
+    }
+
+    public function test_the_admin_uploads_and_removes_background_photos_for_the_tv(): void
+    {
+        foreach (['2026_11_02_200000_create_tv_screen_settings_table.php', '2026_11_02_220000_add_playlist_to_tv_screen_settings.php', '2026_12_01_120000_create_tv_screen_photos_table.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $this->combo->update(['show_in_catalog' => true]);
+
+        // Una foto grande se guarda reducida a 1920 px y en JPEG.
+        $this->post(route('admin.tv_screen.photos.store'), [
+            'photos' => [\Illuminate\Http\UploadedFile::fake()->image('fondo.png', 3000, 2000), \Illuminate\Http\UploadedFile::fake()->image('otra.jpg', 800, 600)],
+        ])->assertRedirect(route('admin.tv_screen.edit'))->assertSessionHasNoErrors();
+        $this->assertSame(2, \App\Models\TvScreenPhoto::count());
+        $photo = \App\Models\TvScreenPhoto::orderBy('id')->first();
+        [$w, $h] = getimagesizefromstring(base64_decode($photo->data));
+        $this->assertSame([1920, 1280], [$w, $h]);
+        $this->assertSame('image/jpeg', $photo->mime);
+
+        // Un archivo que no es imagen se rechaza.
+        $this->post(route('admin.tv_screen.photos.store'), [
+            'photos' => [\Illuminate\Http\UploadedFile::fake()->create('nota.pdf', 10, 'application/pdf')],
+        ])->assertSessionHasErrors('photos.0');
+
+        $this->get(route('admin.tv_screen.edit'))->assertOk()->assertSee('Fotos de fondo')->assertSee($photo->url(), false);
+
+        // El TV las muestra sin sesión, junto a las de los Playrooms.
+        auth()->logout();
+        $html = $this->get('/pantalla')->assertOk()->getContent();
+        $this->assertStringContainsString('/pantalla/foto/'.$photo->id, $html);
+        $this->get('/pantalla/foto/'.$photo->id)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+
+        // Solo las propias: desmarcar "también las de los Playrooms".
+        $this->actingAs(User::first())->put(route('admin.tv_screen.update'), ['combo_seconds' => 8, 'qr_seconds' => 20])->assertSessionHasNoErrors();
+        $this->assertFalse(\App\Models\TvScreenSetting::current()->use_room_photos);
+        auth()->logout();
+        $this->assertStringNotContainsString('images/rooms/', $this->get('/pantalla')->getContent());
+
+        // Recepción no puede subir ni quitar; administración sí quita.
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->delete(route('admin.tv_screen.photos.destroy', $photo))->assertForbidden();
+        $this->actingAs(User::first())->delete(route('admin.tv_screen.photos.destroy', $photo))->assertRedirect();
+        $this->assertSame(1, \App\Models\TvScreenPhoto::count());
+        $this->get('/pantalla/foto/'.$photo->id)->assertNotFound();
     }
 }

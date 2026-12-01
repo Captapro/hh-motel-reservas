@@ -14,6 +14,14 @@
         .tv-row::before { content:counter(tv); color:#ff7918; font-weight:800; width:20px; text-align:right; }
         .tv-row.off { opacity:.5; }
         .tv-move { width:auto; margin:0; padding:4px 10px; background:#26272b; border:1px solid #3a3b40; color:#ddd; border-radius:6px; cursor:pointer; }
+        .tv-photos { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin:10px 0 14px; }
+        .tv-photo { position:relative; border:1px solid #2c2d31; border-radius:8px; overflow:hidden; background:#000; aspect-ratio:16/9; }
+        .tv-photo img { width:100%; height:100%; object-fit:cover; display:block; }
+        .tv-photo form { position:absolute; top:6px; right:6px; margin:0; }
+        .tv-photo button { width:auto; margin:0; padding:4px 10px; font-size:12px; background:rgba(20,20,20,.85); border:1px solid #b91c1c; color:#fca5a5; border-radius:6px; cursor:pointer; }
+        .tv-upload { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+        .tv-upload input[type=file] { width:auto; margin:0; flex:1; min-width:220px; }
+        .tv-upload .btn { margin:0; }
         @media (max-width: 700px) { .tv-msg { grid-template-columns: 1fr; } }
     </style>
 
@@ -29,7 +37,38 @@
         <div class="hint">En el TV, abre esa dirección en el navegador y toca la pantalla una vez para dejarla completa.</div>
     </div>
 
-    <form method="POST" action="{{ route('admin.tv_screen.update') }}">
+    <div class="card">
+        <h2 style="font-size:15px; margin:0 0 6px;">Fotos de fondo</h2>
+        <p class="hint" style="margin:0 0 6px;">Van detrás de cada combo y mensaje, oscurecidas para que el texto se lea. Se reducen solas al subirlas. Hasta {{ \App\Models\TvScreenPhoto::MAX_PHOTOS }} fotos; mejor horizontales.</p>
+
+        @if ($photos->isEmpty())
+            <p class="hint" style="margin:10px 0 14px;">Todavía no hay fotos propias: el TV usa la primera foto de cada Playroom.</p>
+        @else
+            <div class="tv-photos">
+                @foreach ($photos as $photo)
+                    <div class="tv-photo">
+                        <img src="{{ $photo->url() }}" alt="Foto {{ $loop->iteration }}" loading="lazy">
+                        <form method="POST" action="{{ route('admin.tv_screen.photos.destroy', $photo) }}" onsubmit="return confirm('¿Quitar esta foto de la pantalla?');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit">Quitar</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        <form method="POST" action="{{ route('admin.tv_screen.photos.store') }}" enctype="multipart/form-data" class="tv-upload" id="tv-upload">
+            @csrf
+            <input type="file" name="photos[]" accept="image/*" multiple required>
+            <button class="btn" type="submit">Subir fotos</button>
+        </form>
+
+        <label class="tv-check" style="margin-top:14px;"><input type="checkbox" name="use_room_photos" value="1" form="tv-main" @checked(old('use_room_photos', $setting->use_room_photos ?? true))> Mostrar también las fotos de los Playrooms</label>
+        <div class="hint">Desmárcalo para que salgan solo tus fotos (se guarda con el botón «Guardar» de abajo). Si no hay fotos propias, siempre salen las de los Playrooms.</div>
+    </div>
+
+    <form method="POST" action="{{ route('admin.tv_screen.update') }}" id="tv-main">
         @csrf
         @method('PUT')
 
@@ -89,6 +128,49 @@
     </form>
 
     <script>
+        // Las fotos del celular pesan mucho: se achican en el navegador antes de subir
+        // (el servidor igual las vuelve a reducir). Si algo falla, se suben tal cual.
+        (function () {
+            const form = document.getElementById('tv-upload');
+            const input = form.querySelector('input[type=file]');
+            const MAX = 1920;
+            let ready = false;
+            function shrink(file) {
+                return new Promise((resolve) => {
+                    if (!file.type.startsWith('image/')) return resolve(file);
+                    const url = URL.createObjectURL(file);
+                    const img = new Image();
+                    img.onload = () => {
+                        const scale = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+                        const c = document.createElement('canvas');
+                        c.width = Math.round(img.naturalWidth * scale);
+                        c.height = Math.round(img.naturalHeight * scale);
+                        const ctx = c.getContext('2d');
+                        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+                        ctx.drawImage(img, 0, 0, c.width, c.height);
+                        URL.revokeObjectURL(url);
+                        c.toBlob((b) => resolve(b ? new File([b], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.85);
+                    };
+                    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+                    img.src = url;
+                });
+            }
+            form.addEventListener('submit', async (e) => {
+                if (ready || !input.files.length || typeof DataTransfer === 'undefined') return;
+                e.preventDefault();
+                const btn = form.querySelector('button');
+                btn.disabled = true; btn.textContent = 'Preparando…';
+                try {
+                    const dt = new DataTransfer();
+                    for (const f of input.files) dt.items.add(await shrink(f));
+                    input.files = dt.files;
+                } catch (err) { /* se suben tal cual */ }
+                btn.textContent = 'Subiendo…';
+                ready = true;
+                form.submit();
+            });
+        })();
+
         (function () {
             const list = document.getElementById('tv-list');
             // Al mover, se renumeran los name para que el orden llegue tal cual al guardar.

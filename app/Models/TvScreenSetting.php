@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
  * Fila única (id=1) con la programación de la pantalla del TV (/pantalla).
  * Se edita en Administración → Pantalla TV.
  */
-#[Fillable(['show_combos', 'show_combo_contents', 'combo_cta', 'show_reserve_qr', 'show_review_qr', 'combo_seconds', 'qr_seconds', 'messages', 'playlist'])]
+#[Fillable(['show_combos', 'show_combo_contents', 'combo_cta', 'show_reserve_qr', 'show_review_qr', 'combo_seconds', 'qr_seconds', 'messages', 'playlist', 'use_room_photos'])]
 class TvScreenSetting extends Model
 {
     public const MAX_MESSAGES = 5;
@@ -25,6 +25,7 @@ class TvScreenSetting extends Model
             'qr_seconds' => 'integer',
             'messages' => 'array',
             'playlist' => 'array',
+            'use_room_photos' => 'boolean',
         ];
     }
 

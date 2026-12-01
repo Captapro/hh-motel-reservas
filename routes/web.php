@@ -109,6 +109,7 @@ Route::get('/catalogo/reservar/disponibilidad', [PublicBookingController::class,
 Route::view('/privacidad', 'catalog.privacidad')->name('catalog.privacy');
 // Pantalla del TV de recepción (combos y QR en loop): pública, solo lectura.
 Route::get('/pantalla', [TvScreenController::class, 'show'])->name('tv.show');
+Route::get('/pantalla/foto/{photo}', [TvScreenController::class, 'photo'])->name('tv.photo');
 Route::post('/catalogo/reservar', [PublicBookingController::class, 'store'])->middleware('throttle:8,1,catalog.reserve.store')->name('catalog.reserve.store');
 // pass_token, no code -- el código es secuencial por día (fácil de
 // adivinar) y esta página muestra habitación, fecha, consumo y saldo sin
@@ -403,6 +404,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::put('/atrasos', [LateArrivalSettingController::class, 'update'])->name('late_arrival.update');
         Route::get('/pantalla-tv', [TvScreenSettingController::class, 'edit'])->name('tv_screen.edit');
         Route::put('/pantalla-tv', [TvScreenSettingController::class, 'update'])->name('tv_screen.update');
+        Route::post('/pantalla-tv/fotos', [TvScreenSettingController::class, 'storePhotos'])->name('tv_screen.photos.store');
+        Route::delete('/pantalla-tv/fotos/{photo}', [TvScreenSettingController::class, 'destroyPhoto'])->name('tv_screen.photos.destroy');
 
         Route::get('/cupones', [CouponController::class, 'index'])->name('coupons.index');
         Route::get('/cupones/crear', [CouponController::class, 'create'])->name('coupons.create');
