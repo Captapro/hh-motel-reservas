@@ -20,6 +20,14 @@
         .sec-label { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:#888; margin:30px 0 8px; padding-top:18px; border-top:1px solid #232323; }
         .sec-note { font-size:12.5px; color:#999; margin:0 0 12px; }
         .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:8px; }
+        /* Filas parejas según cuántas tarjetas hay (monitor vertical o angosto: sin una tarjeta suelta en la última fila) */
+        @media (min-width: 700px) {
+            .cards:has(> .card:nth-child(7):last-child), .cards:has(> .card:nth-child(8):last-child), .cards:has(> .card:nth-child(11):last-child), .cards:has(> .card:nth-child(12):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+            .cards:has(> .card:nth-child(9):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .cards:has(> .card:nth-child(10):last-child) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+            .cards:has(> .card:nth-child(5):last-child), .cards:has(> .card:nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @media (max-width: 699px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         .card { background:#1c1c1c; border:1px solid #333; border-radius:10px; padding:14px 16px; }
         .card .label { font-size:11px; color:#999; text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px; }
         .card .value { font-size:22px; font-family: ui-monospace, monospace; font-weight:600; }
