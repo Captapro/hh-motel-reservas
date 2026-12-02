@@ -59,8 +59,9 @@
         .bar-row .val { font-size:12px; color:#ddd; font-family: ui-monospace, monospace; text-align:right; }
         .bar-row .val small { color:#888; }
 
-        .hour-grid { display:grid; grid-template-columns: repeat(12, 1fr); gap:5px; }
-        @media (max-width: 700px) { .hour-grid { grid-template-columns: repeat(6, 1fr); } }
+        .hour-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(46px, 1fr)); gap:5px; }
+        .hour-cell { min-width:0; }
+        .hour-label, .hour-count { white-space:nowrap; overflow:hidden; text-overflow:clip; }
         .hour-cell { text-align:center; }
         .hour-track { background:#111; border-radius:4px; height:64px; display:flex; align-items:flex-end; overflow:hidden; }
         .hour-fill { background:#7fbcdc; width:100%; min-height:2px; }
