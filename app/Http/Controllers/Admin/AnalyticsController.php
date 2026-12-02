@@ -103,6 +103,7 @@ class AnalyticsController extends Controller
             'paymentMethods' => $this->paymentMethods($current),
             'bookingStatuses' => $current->groupBy('booking_status')->map->count()->sortDesc(),
             'segments' => $this->segments(),
+            'returning' => $this->returning($start, $end),
             // "2 x Agua sin gas" y "Agua sin gas" son el mismo extra: se agrupan sin el "N x".
             'extras' => $current->flatMap(fn (Booking $b) => $b->paidAddons())
                 ->groupBy(fn ($a) => trim((string) preg_replace('/^\s*\d+\s*x\s+/iu', '', (string) $a->description)))
@@ -889,6 +890,24 @@ class AnalyticsController extends Controller
         $methods = PaymentMethod::where('is_active', true)->orderBy('name')->pluck('name');
 
         return $methods->mapWithKeys(fn ($name) => [$name => (int) ($totals[$name] ?? 0)])->sortDesc();
+    }
+
+    /**
+     * De las personas que vinieron en el rango (planilla + sistema, por RUT), cuántas «volvieron»:
+     * ya habían venido antes del rango o vinieron 2 o más días distintos dentro de él. Es la misma
+     * regla de «Repiten» de Analytics → Clientes, así las dos pantallas muestran la misma cifra.
+     * Se recalcula en cada carga, no depende del filtro de categoría.
+     */
+    private function returning(Carbon $start, Carbon $end): array
+    {
+        ['visits' => $visits] = app(UnifiedCustomerData::class)->load();
+        $startDay = $start->toDateString();
+        $endDay = $end->toDateString();
+        $days = $visits->groupBy('person')->map(fn (Collection $rows) => $rows->map(fn ($v) => $v['at']->toDateString())->unique()->sort()->values());
+        $people = $visits->filter(fn ($v) => $v['at']->between($start, $end))->pluck('person')->unique()->values();
+        $back = $people->filter(fn ($p) => $days[$p]->first() < $startDay || $days[$p]->filter(fn ($d) => $d >= $startDay && $d <= $endDay)->count() >= 2)->count();
+
+        return ['people' => $people->count(), 'back' => $back, 'pct' => $people->count() ? (int) round($back / $people->count() * 100) : 0];
     }
 
     private function segments(): array
