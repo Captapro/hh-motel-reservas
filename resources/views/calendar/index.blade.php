@@ -36,7 +36,7 @@
 
 html{background:#f5f5f4 !important}body{min-height:100vh}
 .calendar-split-one{grid-template-columns: minmax(0, 1fr)}
-.calendar-history{max-height:300px;max-height:clamp(300px,calc(100vh - 190px),1100px);max-height:clamp(300px,calc(100dvh - 190px),1100px)}
+.calendar-history{max-height:300px;max-height:max(300px,calc(100vh - 190px));max-height:max(300px,calc(100dvh - 190px))}
 .sheet-card{margin-top:12px}
 .sheet-card h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .sheet-wrap{overflow:auto;max-height:calc(100vh - 290px);min-height:240px;border:1px solid #e5e7eb;border-radius:8px}
