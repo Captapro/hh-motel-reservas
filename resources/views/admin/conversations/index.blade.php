@@ -12,7 +12,7 @@
         button, input, textarea { font-family:inherit; }
         h2, h3 { margin:0; }
         .cv-notice { margin:14px 18px 0; background:var(--warn-bg); color:var(--warn); border-radius:12px; padding:10px 14px; font-size:13.5px; }
-        .cv { display:grid; grid-template-columns:290px minmax(0,1fr) 270px; gap:12px; padding:14px 18px 16px; height:calc(100vh - 80px); min-height:460px; }
+        .cv { display:grid; grid-template-columns:min(var(--cv-list, 340px), 42vw) minmax(0,1fr) 270px; gap:12px; padding:14px 18px 16px; height:calc(100vh - 80px); min-height:460px; }
         .cv-panel { background:var(--panel); border-radius:20px; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
         .cv-filters { padding:18px 16px 12px; display:flex; flex-direction:column; gap:10px; }
         .cv-filters h2 { font-size:22px; font-weight:800; }
@@ -30,7 +30,15 @@
         .cv-item.is-on { background:var(--soft); border-color:#cfcdc6; }
         .cv-item-body { min-width:0; flex:1; }
         .cv-item-top { display:flex; justify-content:space-between; gap:8px; font-size:14px; font-weight:700; }
-        .cv-item-top span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .cv-item-title { display:flex; align-items:center; min-width:0; }
+        .cv-item-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        /* La etiqueta nunca se corta: si falta espacio se recorta el nombre. */
+        .cv-item-tag { flex:none; white-space:nowrap; }
+        .cv-inbox { position:relative; }
+        .cv-resize { position:absolute; top:0; right:0; bottom:0; width:12px; z-index:3; cursor:col-resize; touch-action:none; }
+        .cv-resize::after { content:''; position:absolute; top:50%; right:3px; width:4px; height:44px; margin-top:-22px; border-radius:4px; background:#cfcdc6; }
+        .cv-resize:hover::after, .cv-resize.is-drag::after { background:var(--accent); }
+        @media (min-width:761px) { .cv-list { margin-right:10px; } }
         .cv-time { color:var(--muted); font-size:11px; font-weight:400; flex:none; }
         .cv-prev { color:var(--muted); font-size:12.5px; margin-top:3px; display:flex; gap:6px; justify-content:space-between; }
         .cv-prev > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -105,11 +113,12 @@
         #cv-back { display:none; }
         /* El aviso de atención va arriba aquí, para no tapar la caja de respuesta. */
         #hh-attention-bar { bottom:auto; top:10px; }
-        @media (max-width:1040px) { .cv { grid-template-columns:290px minmax(0,1fr); } .cv-info { display:none; } }
+        @media (max-width:1040px) { .cv { grid-template-columns:min(var(--cv-list, 320px), 48vw) minmax(0,1fr); } .cv-info { display:none; } }
         @media (max-width:760px) {
             .cv { grid-template-columns:minmax(0,1fr); padding:10px; }
             .cv.is-open .cv-inbox, .cv:not(.is-open) .cv-chat { display:none; }
             #cv-back { display:inline-block; }
+            .cv-resize { display:none; }
             .cv-msg { max-width:86%; }
         }
     </style>
@@ -124,6 +133,7 @@
 
     <div class="cv" id="cv">
         <section class="cv-panel cv-inbox" aria-label="Bandeja">
+            <div class="cv-resize" id="cv-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ancho de la bandeja" title="Arrastra para cambiar el ancho · doble clic para volver al normal"></div>
             <div class="cv-filters">
                 <h2>Conversaciones</h2>
                 <input id="cv-q" type="search" placeholder="Nombre o teléfono" aria-label="Buscar conversación" maxlength="80">
@@ -246,7 +256,9 @@
             item.dataset.id = c.id;
             const body = el('div', 'cv-item-body');
             const top = el('div', 'cv-item-top');
-            const title = el('span', '', c.name);
+            const title = el('span', 'cv-item-title');
+            title.append(el('span', 'cv-item-name', c.name));
+            title.title = c.name;
             if (c.team) title.append(el('span', 'cv-item-tag', 'Equipo'));
             if (c.closed) title.append(el('span', 'cv-item-tag', 'De alta'));
             if (c.in_room) title.append(el('span', 'cv-item-tag is-room', `En ${c.in_room}`));
@@ -762,6 +774,38 @@
                 showError('cv-chat-error', error.message);
             }
         }
+
+        // Ancho de la bandeja: se arrastra y queda guardado en este navegador.
+        (() => {
+            const handle = $('cv-resize');
+            const cv = $('cv');
+            const panel = handle.parentElement;
+            const KEY = 'hh-conversaciones-ancho';
+            const apply = width => {
+                const value = Math.round(Math.min(560, Math.max(260, width)));
+                cv.style.setProperty('--cv-list', value + 'px');
+                return value;
+            };
+            const save = value => { try { value ? localStorage.setItem(KEY, value) : localStorage.removeItem(KEY); } catch (e) {} };
+            try { const stored = Number(localStorage.getItem(KEY)); if (stored) apply(stored); } catch (e) {}
+            handle.addEventListener('pointerdown', event => {
+                event.preventDefault();
+                handle.setPointerCapture(event.pointerId);
+                handle.classList.add('is-drag');
+            });
+            handle.addEventListener('pointermove', event => {
+                if (!handle.hasPointerCapture(event.pointerId)) return;
+                save(apply(event.clientX - panel.getBoundingClientRect().left));
+            });
+            handle.addEventListener('lostpointercapture', () => handle.classList.remove('is-drag'));
+            handle.addEventListener('dblclick', () => { cv.style.removeProperty('--cv-list'); save(null); });
+            handle.addEventListener('keydown', event => {
+                const step = { ArrowLeft: -20, ArrowRight: 20 }[event.key];
+                if (!step) return;
+                event.preventDefault();
+                save(apply(panel.getBoundingClientRect().width + step));
+            });
+        })();
 
         const pendingOpen = @json($pendingOpen);
         if (pendingOpen) {
