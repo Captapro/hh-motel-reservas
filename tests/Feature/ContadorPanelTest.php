@@ -117,10 +117,20 @@ class ContadorPanelTest extends TestCase
         $this->assertSame(25000, (int) $bridge['plus']->sum('amount'));
         $this->assertSame(10000, (int) $bridge['minus']->sum('amount'));
         $this->assertSame(55000, $bridge['collected']);
+        $this->assertSame(0, $bridge['byMethod']['Efectivo']);
         $this->assertSame($bridge['collected'], $bridge['sold'] + $bridge['plus']->sum('amount') - $bridge['minus']->sum('amount') + $bridge['extra']->sum('amount'));
 
+        // Un consumo cobrado pasada la medianoche se explica como tal, en los dos días.
+        $late = Payment::create(['booking_id' => $stay->id, 'payment_method_id' => $method->id, 'amount' => 3000, 'status' => 'aprobado']);
+        DB::table('payments')->where('id', $late->id)->update(['created_at' => '2026-11-22 00:13:00']);
+        $this->assertStringContainsString('pagado antes, el 20/11', app(DayBridge::class)->for(Carbon::parse('2026-11-21'))['minus'][0]['why']);
+        $this->assertStringContainsString('pasada la medianoche (00:13), de la estadía del 21/11', app(DayBridge::class)->for(Carbon::parse('2026-11-22'))['plus'][0]['why']);
+        DB::table('payments')->where('id', $early->id)->delete();
+        DB::table('payments')->where('booking_id', $stay->id)->where('amount', 30000)->update(['amount' => 40000]);
+        $this->assertSame('cobrado pasada la medianoche, el 22/11 a las 00:13', app(DayBridge::class)->for(Carbon::parse('2026-11-21'))['minus'][0]['why']);
+
         $this->actingAs($this->contador())->get('/contador?mes=2026-11&dia=2026-11-21')->assertOk()
-            ->assertSee('Cómo cuadra el')->assertSee('HH-TEST-0002')->assertSee('entra el 25/11');
+            ->assertSee('Cómo cuadra el')->assertSee('HH-TEST-0002')->assertSee('entra el 25/11')->assertSee('Efectivo $0');
         $this->get('/contador?mes=2026-11&dia=2026-11-99')->assertOk()->assertDontSee('Cómo cuadra el');
     }
 

@@ -11,7 +11,7 @@
     .brg { width:100%; border-collapse:collapse; font-size:13.5px; margin-top:6px; }
     .brg td { padding:7px 4px; border:0; border-top:1px solid rgba(127,127,127,.22); background:transparent !important; vertical-align:top; }
     .brg td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
-    .brg tr.head td { font-weight:800; font-size:14.5px; }
+    .brg tr.tot td { font-weight:800; font-size:14.5px; }
     .brg tr.sec td { font-weight:700; }
     .brg tr.line td { font-size:13px; opacity:.85; }
     .brg tr.line td:first-child { padding-left:22px; }
@@ -20,7 +20,7 @@
     .brg small { display:block; opacity:.7; font-size:12px; font-weight:400; }
 </style>
 <table class="brg">
-    <tr class="head">
+    <tr class="tot">
         <td>Venta del día <small>por día de uso · {{ $bridge['stays'] }} estadía(s){{ $bridge['counter'] ? ' y '.$bridge['counter'].' venta(s) suelta(s)' : '' }}</small></td>
         <td class="n">{{ $bm($bridge['sold']) }}</td>
     </tr>
@@ -43,8 +43,9 @@
             </tr>
         @endforeach
     @endif
-    <tr class="head">
+    <tr class="tot">
         <td>= Cobrado del día <small>por día de pago{{ $bridge['byMethod']->isNotEmpty() ? ' · ' : '' }}{{ $bridge['byMethod']->map(fn ($v, $k) => $k.' '.$bm($v))->implode(' · ') }}</small></td>
         <td class="n">{{ $bm($bridge['collected']) }}</td>
     </tr>
 </table>
+<p style="font-size:12px; opacity:.7; margin:8px 0 0;">El día cambia a las 00:00, no con el turno: lo que se cobra pasada la medianoche entra en la caja del día siguiente, aunque la venta sea de la noche anterior.</p>

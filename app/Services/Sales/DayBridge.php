@@ -58,6 +58,7 @@ class DayBridge
                     ! $b => 'cobro sin reserva',
                     in_array($b->booking_status, ['CANCELADA', 'EXPIRADA'], true) => 'reserva anulada o vencida, era para el '.$start->format('d/m'),
                     $start->toDateString() > $key => 'pagó hoy, entra el '.$start->format('d/m'),
+                    $this->pastMidnight($local($group->first()->created_at), $start) => 'cobrado pasada la medianoche ('.$local($group->first()->created_at)->format('H:i').'), de la estadía del '.$start->format('d/m'),
                     $start->toDateString() < $key => 'saldo de una estadía del '.$start->format('d/m'),
                     default => 'abono de hoy, aún sin pagar completa',
                 };
@@ -70,11 +71,16 @@ class DayBridge
         $extra = collect();
         foreach ($stays as $b) {
             $approved = $b->payments->where('status', 'aprobado');
-            $other = $approved->reject(fn (Payment $p) => $local($p->created_at)->toDateString() === $key);
+            $other = $approved->reject(fn (Payment $p) => (int) $p->amount === 0 || $local($p->created_at)->toDateString() === $key);
             if ((int) $other->sum('amount') !== 0) {
                 $dates = $other->map(fn (Payment $p) => $local($p->created_at))->sort()->values();
-                $verb = $dates->first()->toDateString() < $key ? 'pagado el ' : 'cobrado el ';
-                $minus->push($line($b, $verb.$dates->map->format('d/m')->unique()->implode(' y '), (int) $other->sum('amount')));
+                $start = $local($b->starts_at);
+                $why = match (true) {
+                    $dates->every(fn (Carbon $at) => $this->pastMidnight($at, $start)) => 'cobrado pasada la medianoche, el '.$dates->first()->format('d/m \\a \\l\\a\\s H:i'),
+                    $dates->first()->toDateString() < $key => 'pagado antes, el '.$dates->map->format('d/m')->unique()->implode(' y '),
+                    default => 'cobrado después, el '.$dates->map->format('d/m')->unique()->implode(' y '),
+                };
+                $minus->push($line($b, $why, (int) $other->sum('amount')));
             }
             $over = (int) $approved->sum('amount') - (int) $b->price_final - (int) $b->paidAddonsAmount();
             if ($over !== 0) {
@@ -98,7 +104,14 @@ class DayBridge
             'minus' => $minus,
             'extra' => $extra,
             'collected' => (int) $money->sum('amount'),
-            'byMethod' => $byMethod->filter(),
+            // Máquina, online y efectivo van siempre, aunque estén en $0: así se ve que no hubo, no que falta.
+            'byMethod' => $byMethod->filter(fn (int $total, string $label) => $total !== 0 || in_array($label, ['Máquina', 'Online', 'Efectivo'], true)),
         ];
+    }
+
+    /** Cobro hecho en la madrugada que sigue al día de la estadía: el caso típico de quien entra tarde en la noche. */
+    private function pastMidnight(Carbon $paidAt, Carbon $stayStart): bool
+    {
+        return $paidAt->toDateString() === $stayStart->copy()->addDay()->toDateString() && $paidAt->hour < 8;
     }
 }
