@@ -9,6 +9,7 @@ use App\Models\PaymentMethod;
 use App\Models\Room;
 use App\Models\RoomCategory;
 use App\Models\User;
+use App\Services\Sales\DayBridge;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
@@ -91,6 +92,36 @@ class ContadorPanelTest extends TestCase
     private function contador(): User
     {
         return User::factory()->create(['role' => 'contador']);
+    }
+
+    public function test_the_day_bridge_goes_from_the_sale_to_what_was_collected(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-22 12:00', 'America/Santiago'));
+        $stay = Booking::firstOrFail();
+        $method = PaymentMethod::where('code', 'debito')->firstOrFail();
+        // La estadía del 21 se pagó en dos partes: una el 20 y otra el 21.
+        DB::table('payments')->update(['amount' => 30000, 'created_at' => '2026-11-21 15:05:00']);
+        $early = Payment::create(['booking_id' => $stay->id, 'payment_method_id' => $method->id, 'amount' => 10000, 'status' => 'aprobado']);
+        DB::table('payments')->where('id', $early->id)->update(['created_at' => '2026-11-20 10:00:00']);
+        // Y el 21 alguien pagó una estadía del 25.
+        $future = $stay->replicate();
+        $future->fill(['code' => 'HH-TEST-0002', 'pass_token' => (string) Str::uuid(), 'booking_status' => 'CONFIRMADA',
+            'starts_at' => Carbon::parse('2026-11-25 15:00', 'America/Santiago'), 'ends_at' => Carbon::parse('2026-11-25 18:00', 'America/Santiago'),
+            'price_final' => 25000])->save();
+        $advance = Payment::create(['booking_id' => $future->id, 'payment_method_id' => $method->id, 'amount' => 25000, 'status' => 'aprobado']);
+        DB::table('payments')->where('id', $advance->id)->update(['created_at' => '2026-11-21 16:00:00']);
+
+        $bridge = app(DayBridge::class)->for(Carbon::parse('2026-11-21'));
+
+        $this->assertSame(40000, $bridge['sold']);
+        $this->assertSame(25000, (int) $bridge['plus']->sum('amount'));
+        $this->assertSame(10000, (int) $bridge['minus']->sum('amount'));
+        $this->assertSame(55000, $bridge['collected']);
+        $this->assertSame($bridge['collected'], $bridge['sold'] + $bridge['plus']->sum('amount') - $bridge['minus']->sum('amount') + $bridge['extra']->sum('amount'));
+
+        $this->actingAs($this->contador())->get('/contador?mes=2026-11&dia=2026-11-21')->assertOk()
+            ->assertSee('Cómo cuadra el')->assertSee('HH-TEST-0002')->assertSee('entra el 25/11');
+        $this->get('/contador?mes=2026-11&dia=2026-11-99')->assertOk()->assertDontSee('Cómo cuadra el');
     }
 
     public function test_the_accountant_lands_on_their_panel_and_sees_the_month(): void

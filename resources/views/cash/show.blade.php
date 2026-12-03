@@ -135,6 +135,12 @@
         </div>
     </div>
 
+    <div class="panel" id="cuadre" style="margin-bottom:14px; max-width:760px;">
+        <h3>Cómo cuadra el día</h3>
+        <p class="hint">De la venta (quién usó la pieza este día) a lo cobrado (plata que entró este día).</p>
+        @include('partials.day-bridge', ['bridge' => $bridge, 'bookingRoute' => 'reservations.show'])
+    </div>
+
     @if ($pendingReceipts->isNotEmpty())
         <div class="panel pending-receipts">
             <div class="head-row">

@@ -1,0 +1,50 @@
+{{-- "Cómo cuadra el día". Recibe $bridge (App\Services\Sales\DayBridge) y $bookingRoute para abrir cada reserva. --}}
+@php
+    $bm = fn ($n) => ($n < 0 ? '−$' : '$').number_format(abs((int) $n), 0, ',', '.');
+    $sum = fn ($lines) => (int) $lines->sum('amount');
+    $sections = [
+        ['Cobrado hoy que no es venta de hoy', '+', $bridge['plus']],
+        ['Venta de hoy cobrada otro día', '−', $bridge['minus']],
+    ];
+@endphp
+<style>
+    .brg { width:100%; border-collapse:collapse; font-size:13.5px; margin-top:6px; }
+    .brg td { padding:7px 4px; border:0; border-top:1px solid rgba(127,127,127,.22); background:transparent !important; vertical-align:top; }
+    .brg td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .brg tr.head td { font-weight:800; font-size:14.5px; }
+    .brg tr.sec td { font-weight:700; }
+    .brg tr.line td { font-size:13px; opacity:.85; }
+    .brg tr.line td:first-child { padding-left:22px; }
+    .brg tr.warn td { color:#e5484d; font-weight:700; opacity:1; }
+    .brg a { color:#ff7918; text-decoration:none; font-size:12px; }
+    .brg small { display:block; opacity:.7; font-size:12px; font-weight:400; }
+</style>
+<table class="brg">
+    <tr class="head">
+        <td>Venta del día <small>por día de uso · {{ $bridge['stays'] }} estadía(s){{ $bridge['counter'] ? ' y '.$bridge['counter'].' venta(s) suelta(s)' : '' }}</small></td>
+        <td class="n">{{ $bm($bridge['sold']) }}</td>
+    </tr>
+    @foreach ($sections as [$title, $sign, $lines])
+        <tr class="sec"><td>{{ $sign === '+' ? '➕' : '➖' }} {{ $title }}</td><td class="n">{{ $sign }}{{ $bm($sum($lines)) }}</td></tr>
+        @foreach ($lines as $l)
+            <tr class="line">
+                <td>{{ $l['customer'] ?? '—' }} · {{ $l['why'] }}
+                    @if ($l['code'])<br><a href="{{ route($bookingRoute, $l['code']) }}">{{ $l['code'] }}</a>@endif</td>
+                <td class="n">{{ $bm($l['amount']) }}</td>
+            </tr>
+        @endforeach
+    @endforeach
+    @if ($bridge['extra']->isNotEmpty())
+        <tr class="sec warn"><td>⚠ Revisar: plata de más</td><td class="n">+{{ $bm($sum($bridge['extra'])) }}</td></tr>
+        @foreach ($bridge['extra'] as $l)
+            <tr class="line warn">
+                <td>{{ $l['customer'] ?? '—' }} · {{ $l['why'] }}<br><a href="{{ route($bookingRoute, $l['code']) }}">{{ $l['code'] }}</a></td>
+                <td class="n">{{ $bm($l['amount']) }}</td>
+            </tr>
+        @endforeach
+    @endif
+    <tr class="head">
+        <td>= Cobrado del día <small>por día de pago{{ $bridge['byMethod']->isNotEmpty() ? ' · ' : '' }}{{ $bridge['byMethod']->map(fn ($v, $k) => $k.' '.$bm($v))->implode(' · ') }}</small></td>
+        <td class="n">{{ $bm($bridge['collected']) }}</td>
+    </tr>
+</table>

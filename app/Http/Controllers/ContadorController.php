@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Models\Refund;
 use App\Services\Payments\MercadoPagoClient;
 use App\Services\Payments\MercadoPagoHistory;
+use App\Services\Sales\DayBridge;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -142,7 +143,15 @@ class ContadorController extends Controller
         $noDoc = $payments->filter(fn (Payment $p) => ! $p->voucher_number && ! $p->receipt_number && $p->paymentMethod?->code !== 'mercado_pago')->count()
             + $counter->filter(fn (CounterSale $c) => ! $c->voucher_number && ! $c->receipt_number)->count();
 
+        // "Cómo cuadra el día": solo para un día del mes que se está viendo.
+        $dia = (string) $request->query('dia');
+        $bridgeDay = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dia) && str_starts_with($dia, $first->format('Y-m-'))
+            && checkdate((int) substr($dia, 5, 2), (int) substr($dia, 8, 2), (int) substr($dia, 0, 4))
+            ? Carbon::createFromFormat('Y-m-d', $dia, self::TZ)->startOfDay() : null;
+
         return view('contador.index', $this->nav($first) + [
+            'bridgeDay' => $bridgeDay,
+            'bridge' => $bridgeDay ? app(DayBridge::class)->for($bridgeDay) : null,
             'sold' => $sold, 'lodging' => $lodging, 'extras' => $extras, 'discounts' => $discounts, 'rooms' => $bookings->count(),
             'collected' => $collected, 'refunded' => (int) $refunds->sum('amount'), 'refundCount' => $refunds->count(),
             'iva' => $this->iva($sold), 'net' => $sold - $this->iva($sold),

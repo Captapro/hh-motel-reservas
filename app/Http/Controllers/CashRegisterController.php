@@ -6,6 +6,7 @@ use App\Models\CashMovement;
 use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
+use App\Services\Sales\DayBridge;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -114,6 +115,7 @@ class CashRegisterController extends Controller
             ->get();
 
         return view('cash.show', [
+            'bridge' => app(DayBridge::class)->for($day),
             'pendingReceipts' => $pendingReceipts,
             'collectedByGroup' => $collectedByGroup,
             'collectedTotal' => $collected->sum('amount') + (int) $dayCounter->sum('amount'),
