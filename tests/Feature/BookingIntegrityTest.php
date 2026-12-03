@@ -183,6 +183,22 @@ class BookingIntegrityTest extends TestCase
         return Coupon::create(array_merge(['internal_name' => 'Oferta prueba', 'auto_apply' => true, 'is_active' => true, 'discount_type' => 'percentage', 'discount_value' => 20], $overrides));
     }
 
+    public function test_modifying_after_a_room_change_does_not_charge_the_difference_twice(): void
+    {
+        $max = RoomCategory::create(['name' => 'MAX', 'base_capacity' => 2, 'is_active' => true]);
+        $target = Room::create(['name' => 'MAX 201', 'room_category_id' => $max->id, 'operational_status' => 'activa', 'buffer_minutes' => 30]);
+        RateRule::firstOrFail()->prices()->create(['room_category_id' => $max->id, 'duration_minutes' => 60, 'price' => 30000]);
+        $booking = $this->booking();
+        $moved = app(BookingAllocationService::class)->changeRoom($booking, $target, 10000, null, auth()->id(), 'prefiere otra pieza');
+
+        $moved = app(BookingService::class)->reschedule($moved, [
+            'room' => $target, 'starts_at' => $moved->starts_at->copy()->addMinutes(10), 'duration_minutes' => 60, 'guests_count' => 2,
+        ]);
+
+        $this->assertSame(20000, (int) $moved->price_final);
+        $this->assertSame(10000, (int) $moved->addons()->sum('amount'));
+    }
+
     public function test_a_forgotten_discount_code_can_be_applied_to_an_open_booking(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'recepcion']));

@@ -267,20 +267,24 @@ class BookingService
     }
 
     /**
-     * Pieza "para cotizar": si la reserva tiene un upgrade de categoría cobrado como consumo y sigue
-     * en la categoría de destino, se cotiza con la categoría de origen (lo contratado). La pieza
-     * real no se toca; es una copia en memoria, nunca se guarda.
+     * Pieza "para cotizar": si la reserva llegó a esta categoría por un upgrade cobrado como consumo
+     * o por un "Cambiar de pieza" (que conserva el precio y cobra la diferencia aparte), se cotiza con
+     * la categoría de origen (lo contratado). La pieza real no se toca; es una copia en memoria,
+     * nunca se guarda.
      */
     private function upgradePricingRoom(Booking $booking, Room $room): Room
     {
+        $categoryId = $this->categoryBeforeRoomChanges($booking, (int) $room->room_category_id);
+
         $offerIds = $booking->addons()->whereNotNull('upsell_offer_id')->pluck('upsell_offer_id');
-        if ($offerIds->isEmpty()) {
-            return $room;
+        if ($offerIds->isNotEmpty()) {
+            $offer = UpsellOffer::whereIn('id', $offerIds)->where('type', 'category_upgrade')
+                ->where('to_room_category_id', $categoryId)
+                ->whereNotNull('from_room_category_id')->orderByDesc('id')->first();
+            $categoryId = (int) ($offer?->from_room_category_id ?? $categoryId);
         }
-        $offer = UpsellOffer::whereIn('id', $offerIds)->where('type', 'category_upgrade')
-            ->where('to_room_category_id', $room->room_category_id)
-            ->whereNotNull('from_room_category_id')->orderByDesc('id')->first();
-        $from = $offer ? RoomCategory::find($offer->from_room_category_id) : null;
+
+        $from = $categoryId !== (int) $room->room_category_id ? RoomCategory::find($categoryId) : null;
         if (! $from) {
             return $room;
         }
@@ -289,6 +293,28 @@ class BookingService
         $priced->setRelation('category', $from);
 
         return $priced;
+    }
+
+    /** Deshace los "Cambiar de pieza" desde el más nuevo: de qué categoría venía la que se quiere cotizar. */
+    private function categoryBeforeRoomChanges(Booking $booking, int $categoryId): int
+    {
+        $changes = AuditLog::where('action', 'reserva.cambiar_pieza')->where('entity_type', 'Booking')
+            ->where('entity_id', (string) $booking->id)->orderByDesc('id')->get();
+        if ($changes->isEmpty()) {
+            return $categoryId;
+        }
+        $names = $changes->flatMap(fn (AuditLog $c) => [$c->old_value['room'] ?? null, $c->new_value['room'] ?? null])->filter()->unique();
+        $categories = Room::whereIn('name', $names)->pluck('room_category_id', 'name');
+
+        foreach ($changes as $change) {
+            $from = $categories[$change->old_value['room'] ?? ''] ?? null;
+            $to = $categories[$change->new_value['room'] ?? ''] ?? null;
+            if ($from && (int) $to === $categoryId) {
+                $categoryId = (int) $from;
+            }
+        }
+
+        return $categoryId;
     }
 
     private function rescheduleLocked(Booking $booking, array $data): Booking
