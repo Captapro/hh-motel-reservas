@@ -123,6 +123,8 @@ class ContadorPanelTest extends TestCase
         // Un consumo cobrado pasada la medianoche se explica como tal, en los dos días.
         $late = Payment::create(['booking_id' => $stay->id, 'payment_method_id' => $method->id, 'amount' => 3000, 'status' => 'aprobado']);
         DB::table('payments')->where('id', $late->id)->update(['created_at' => '2026-11-22 00:13:00']);
+        $zero = Payment::create(['booking_id' => $stay->id, 'payment_method_id' => $method->id, 'amount' => 0, 'status' => 'aprobado']);
+        DB::table('payments')->where('id', $zero->id)->update(['created_at' => '2026-11-22 00:11:00']);
         $this->assertStringContainsString('pagado antes, el 20/11', app(DayBridge::class)->for(Carbon::parse('2026-11-21'))['minus'][0]['why']);
         $this->assertStringContainsString('pasada la medianoche (00:13), de la estadía del 21/11', app(DayBridge::class)->for(Carbon::parse('2026-11-22'))['plus'][0]['why']);
         DB::table('payments')->where('id', $early->id)->delete();

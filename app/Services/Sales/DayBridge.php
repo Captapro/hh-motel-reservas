@@ -49,7 +49,8 @@ class DayBridge
         ];
 
         // Entró plata hoy, pero no es venta de hoy.
-        $plus = $payments->reject(fn (Payment $p) => $stays->has($p->booking_id))
+        // Un cobro corregido a $0 no cuenta: si no, su hora salía en la explicación.
+        $plus = $payments->reject(fn (Payment $p) => (int) $p->amount === 0 || $stays->has($p->booking_id))
             ->groupBy('booking_id')
             ->map(function (Collection $group) use ($line, $local, $key) {
                 $b = $group->first()->booking;
