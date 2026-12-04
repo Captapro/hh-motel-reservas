@@ -8,7 +8,7 @@
 @php $aseoLevel = ($entry['aseo_priority'] ?? null) ? \App\Support\AseoPriority::for($entry['aseo_priority']) : null; @endphp
 <div class="card cat-{{ Str::slug($room->category->name) }} {{ in_array($room->id, $offeredRoomIds ?? [], true) ? 'offered-now' : '' }} {{ $aseoLevel ? 'aseo-first '.$aseoLevel['class'] : '' }} {{ $needsMaintenance ? 'needs-maintenance' : '' }} {{ (($status['eta_minutes'] ?? 0) < 0 && ($status['current_booking'] ?? null)) ? 'overdue-room' : '' }} {{ $status['upcoming_count'] > 0 ? 'has-upcoming' : '' }} {{ $endingSoon ? 'ending-soon' : '' }}" @if ($endingSoon) data-ending-soon="{{ $status['current_booking']->code }}" @endif data-wing="{{ $room->wing ?? 'none' }}" data-href="{{ $cardTarget }}">
     @if ($aseoLevel)
-        <span class="aseo-priority {{ $aseoLevel['class'] }}" title="Tiene una reserva: conviene limpiarlo primero">{{ $aseoLevel['text'] }}@if (($status['next_booking'] ?? null)?->origin === 'catalogo') · 🌐 Online @endif</span>
+        <span class="aseo-priority {{ $aseoLevel['class'] }}" title="Tiene una reserva: conviene limpiarlo primero">{{ $aseoLevel['text'] }}@if (($status['next_booking'] ?? null)?->origin === 'catalogo') <span title="Reserva en línea">🌐</span>@endif</span>
     @endif
     <div class="card-head">
         <b>{{ $room->name }}</b>
