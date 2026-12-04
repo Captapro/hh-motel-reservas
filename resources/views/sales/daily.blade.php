@@ -73,6 +73,13 @@
         details.planilla > summary { cursor:pointer; padding:14px 0; font-weight:700; font-size:14px; color:#ddd; list-style:revert; }
         details.planilla > summary span { font-weight:400; color:#888; font-size:12.5px; }
         details.planilla[open] { padding-bottom:16px; }
+        .filtros { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin:0 0 12px; }
+        .filtros label { display:flex; flex-direction:column; gap:4px; font-size:11px; color:#888; text-transform:uppercase; margin:0; }
+        .filtros select, .filtros input { height:36px; margin:0; min-width:150px; width:auto; padding:0 10px; font-size:13px; border-radius:8px; background:#1c1c1c; border:1px solid #333; color:#eee; }
+        .filtros input { min-width:220px; }
+        .filtros button { height:36px; margin:0; padding:0 14px; border-radius:8px; border:1px solid #ff7918; background:transparent; color:#ff7918; font-size:13px; cursor:pointer; }
+        .filtros [hidden], tr[hidden] { display:none !important; }
+        .filtros .cuenta { font-size:13px; color:#888; height:36px; display:flex; align-items:center; }
     </style>
 </head>
 <body>
@@ -118,8 +125,20 @@
     </div>
 
     <div class="sec-label">Registro del día</div>
+    @if ($bookings->isNotEmpty() || $counterSales->isNotEmpty())
+    <div class="filtros" id="filtros" role="search">
+        <label>Estado<select data-col="14"><option value="">Todos</option></select></label>
+        <label>Categoría<select data-col="3"><option value="">Todas</option></select></label>
+        <label>Habitación<select data-col="2"><option value="">Todas</option></select></label>
+        <label>Medio de pago<select data-col="12"><option value="">Todos</option></select></label>
+        <label>Origen<select data-col="15"><option value="">Todos</option></select></label>
+        <label>Buscar<input type="search" id="f-texto" placeholder="Cliente, reserva o voucher"></label>
+        <button type="button" id="f-limpiar" hidden>Quitar filtros</button>
+        <span class="cuenta" id="f-cuenta" aria-live="polite"></span>
+    </div>
+    @endif
     <div class="table-wrap">
-        <table>
+        <table id="registro">
             <thead>
                 <tr>
                     <th>Hora</th><th>Reserva</th><th>Hab.</th><th>Categoría</th><th>Cliente</th><th>Tarifa</th>
@@ -138,7 +157,7 @@
                         $paid = $booking->paidAmount();
                         $balance = $booking->balanceDue();
                     @endphp
-                    <tr class="{{ $cancelled ? 'cancelada' : '' }}" data-sale="{{ $booking->code }}" title="Ver el detalle completo">
+                    <tr class="{{ $cancelled ? 'cancelada' : '' }}" data-sale="{{ $booking->code }}" data-fila title="Ver el detalle completo">
                         <td>{{ $booking->starts_at->timezone('America/Santiago')->format('H:i') }}</td>
                         <td><a class="code" href="{{ route('reservations.show', $booking->code) }}">{{ $booking->code }}</a></td>
                         <td>{{ $booking->room->name }}</td>
@@ -158,7 +177,7 @@
                     </tr>
                 @endforeach
                 @foreach ($counterSales as $sale)
-                    <tr>
+                    <tr data-fila>
                         <td>{{ $sale->paid_at->timezone('America/Santiago')->format('H:i') }}</td>
                         <td><a class="code" href="{{ route('cash.counter.index', ['dia' => $day->toDateString()]) }}#{{ $sale->code }}">{{ $sale->code }}</a></td>
                         <td>—</td>
@@ -184,7 +203,11 @@
                 @for ($i = max(0, 10 - max($bookings->count(), 1)); $i > 0; $i--)
                     <tr class="blank">@for ($c = 0; $c < 16; $c++)<td>&nbsp;</td>@endfor</tr>
                 @endfor
-                <tr class="total">
+                <tr class="total" id="total-filtro" hidden>
+                    <td colspan="6"></td>
+                    <td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td colspan="4"></td>
+                </tr>
+                <tr class="total" id="total-dia">
                     <td colspan="6">Total del día ({{ $live->count() }} {{ $live->count() === 1 ? 'Playroom' : 'Playrooms' }}@if ($counterSales->isNotEmpty()) + {{ $counterSales->count() }} {{ $counterSales->count() === 1 ? 'venta suelta' : 'ventas sueltas' }}@endif)</td>
                     <td class="n">{{ $money($lodging) }}</td><td class="n">{{ $money($extrasSum) }}</td><td class="n">{{ $money($coreSum) }}</td><td class="n">{{ $money($revenue) }}</td>
                     <td class="n">{{ $money($collected) }}</td><td class="n">{{ $money($pending) }}</td><td colspan="4"></td>
@@ -238,6 +261,61 @@
         </details>
     @endif
     </div>
+    <script>
+        // Filtros del registro: solo muestran u ocultan filas, las cifras de arriba no cambian.
+        (() => {
+            const bar = document.getElementById('filtros');
+            if (!bar) return;
+            const rows = [...document.querySelectorAll('#registro tr[data-fila]')];
+            const blanks = [...document.querySelectorAll('#registro tr.blank')];
+            const selects = [...bar.querySelectorAll('select')];
+            const text = document.getElementById('f-texto');
+            const clear = document.getElementById('f-limpiar');
+            const filtered = document.getElementById('total-filtro');
+            const day = document.getElementById('total-dia');
+            const cell = (row, col) => row.cells[col].textContent.trim().replace(/\s+/g, ' ');
+            // Un cobro mixto ("Tarjeta + Efectivo") aparece al filtrar por cualquiera de los dos.
+            const values = (row, col) => col === 12 ? cell(row, col).split(' + ') : [cell(row, col)];
+            const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            for (const select of selects) {
+                const col = Number(select.dataset.col);
+                const found = new Set(rows.flatMap((row) => values(row, col)));
+                for (const value of [...found].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))) {
+                    if (col === 2 && value === '—') continue;
+                    select.add(new Option(value === '—' ? 'Sin pago' : value, value));
+                }
+            }
+            const apply = () => {
+                const q = plain(text.value.trim());
+                const active = q !== '' || selects.some((s) => s.value !== '');
+                const shown = rows.filter((row) => {
+                    const ok = selects.every((s) => s.value === '' || values(row, Number(s.dataset.col)).includes(s.value))
+                        && (q === '' || [1, 2, 4, 13].some((col) => plain(cell(row, col)).includes(q)));
+                    row.hidden = !ok;
+                    return ok;
+                });
+                blanks.forEach((row) => row.hidden = active);
+                clear.hidden = !active;
+                day.hidden = active;
+                filtered.hidden = !active;
+                document.getElementById('f-cuenta').textContent = active ? shown.length + ' de ' + rows.length : '';
+                // La suma de lo filtrado deja fuera las canceladas.
+                const counted = shown.filter((row) => !row.classList.contains('cancelada'));
+                filtered.cells[0].textContent = shown.length ? 'Suma de lo filtrado (' + shown.length + ', incluye lo no pagado)' : 'Nada coincide con estos filtros';
+                for (let i = 0; i < 6; i++) {
+                    const sum = counted.reduce((total, row) => total + (Number(row.cells[6 + i].textContent.replace(/\D/g, '')) || 0), 0);
+                    filtered.cells[1 + i].textContent = '$' + sum.toLocaleString('es-CL');
+                }
+            };
+            bar.addEventListener('input', apply);
+            clear.addEventListener('click', () => {
+                selects.forEach((s) => s.value = '');
+                text.value = '';
+                apply();
+            });
+            apply();
+        })();
+    </script>
     @include('sales._drawer')
 </body>
 </html>
