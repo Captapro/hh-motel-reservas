@@ -9,8 +9,26 @@
         <a class="btn secondary" href="{{ route('admin.shifts.index') }}">Panel de turnos →</a>
     </div>
 
-    @if (session('status') && str_contains(session('status'), 'contraseña'))
-        <div class="pill" style="display:block; padding:10px 14px; margin-bottom:14px; background:#0f2b22; border:1px solid #1c9169; color:#6ee7b7;">{{ session('status') }}</div>
+    @if (session('access'))
+        <div class="card" style="max-width:640px;">
+            <h2>Mensaje para enviar por WhatsApp</h2>
+            <p class="sub">Cópialo ahora: la contraseña no se vuelve a mostrar. Si se pierde, escribe una nueva en <b>Editar</b>.</p>
+            <textarea id="access-message" rows="11" readonly>{{ session('access') }}</textarea>
+            <p style="margin:10px 0 0;"><button type="button" class="btn" id="access-copy">Copiar mensaje</button></p>
+        </div>
+        <script>
+            document.getElementById('access-copy').addEventListener('click', async (event) => {
+                const box = document.getElementById('access-message');
+                const button = event.currentTarget;
+                try {
+                    await navigator.clipboard.writeText(box.value);
+                    button.textContent = 'Copiado ✓ — pégalo en WhatsApp';
+                } catch (e) {
+                    box.select();
+                    button.textContent = 'Texto marcado: cópialo con Ctrl+C o ⌘C';
+                }
+            });
+        </script>
     @endif
 
     <div class="cols cols-2">

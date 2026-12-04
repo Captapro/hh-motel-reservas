@@ -118,4 +118,26 @@ class AccountStaffDeletionTest extends TestCase
         $this->delete(route('admin.staff.destroy', $person))->assertForbidden();
         $this->assertDatabaseHas('staff', ['id' => $person->id]);
     }
+
+    public function test_new_and_reset_accounts_give_a_message_to_send(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+
+        $this->post(route('admin.accounts.store'), ['name' => 'Camila Rojas', 'email' => 'camila@example.com', 'role' => 'recepcion'])
+            ->assertSessionHas('access');
+        $message = session('access');
+        $this->assertStringStartsWith('Hola Camila,', $message);
+        $this->assertStringContainsString(route('login'), $message);
+        $this->assertMatchesRegularExpression('/Contraseña temporal: [A-Za-z0-9]{12}\n/', $message);
+        preg_match('/Contraseña temporal: (\S+)/', $message, $found);
+        $user = User::where('email', 'camila@example.com')->firstOrFail();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check($found[1], $user->password));
+
+        $data = ['name' => $user->name, 'email' => $user->email, 'role' => 'recepcion', 'is_active' => 1];
+        $this->put(route('admin.accounts.update', $user), $data + ['password' => 'Otraclave2026'])->assertSessionHas('access');
+        $this->assertStringContainsString('Contraseña temporal: Otraclave2026', session('access'));
+
+        session()->forget('access');
+        $this->put(route('admin.accounts.update', $user), $data)->assertSessionMissing('access');
+    }
 }

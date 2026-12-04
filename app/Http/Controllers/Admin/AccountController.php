@@ -43,7 +43,8 @@ class AccountController extends Controller
             'role' => ['required', Rule::in($this->assignableRoles())],
         ]);
 
-        $password = Str::password(12);
+        // Sin símbolos: en WhatsApp un "*" o un "_" puede cambiar lo que se ve.
+        $password = Str::password(12, symbols: false);
 
         $user = User::create([
             ...$validated,
@@ -56,7 +57,8 @@ class AccountController extends Controller
         AuditLog::record(auth()->id(), 'cuenta.crear', 'User', $user->id, null, $user->only(['name', 'email', 'role']));
 
         return redirect()->route('admin.staff.index')
-            ->with('status', "Cuenta creada para {$user->email} — contraseña temporal: {$password} (avísale que la cambie apenas entre).");
+            ->with('status', "Cuenta creada para {$user->email}. Copia el mensaje de acceso y envíaselo.")
+            ->with('access', $this->accessMessage($user, $password));
     }
 
     public function update(Request $request, User $user): RedirectResponse
@@ -90,7 +92,26 @@ class AccountController extends Controller
 
         AuditLog::record(auth()->id(), 'cuenta.editar', 'User', $user->id, $old, $user->only(['name', 'email', 'role', 'is_active', 'can_use_analyst', 'can_use_help']));
 
-        return redirect()->route('admin.staff.index')->with('status', 'Cuenta actualizada.'.($newPassword ? ' Contraseña reseteada a: '.$newPassword : ''));
+        $back = redirect()->route('admin.staff.index')->with('status', 'Cuenta actualizada.'.($newPassword ? ' Copia el mensaje con la nueva contraseña y envíaselo.' : ''));
+
+        return $newPassword ? $back->with('access', $this->accessMessage($user, $newPassword)) : $back;
+    }
+
+    /** El mensaje listo para pegar en WhatsApp. La clave solo se ve esta vez: después queda cifrada. */
+    private function accessMessage(User $user, string $password): string
+    {
+        return implode("\n", [
+            'Hola '.Str::before(trim($user->name).' ', ' ').', esta es tu cuenta del sistema de HH Motel.',
+            '',
+            'Entra aquí: '.route('login'),
+            'Correo: '.$user->email,
+            'Contraseña temporal: '.$password,
+            '',
+            'Qué hacer:',
+            '1. Entra con tu correo y la contraseña temporal.',
+            '2. Cámbiala apenas entres: '.route('account.password'),
+            '3. No compartas tu clave: lo que se registra queda a tu nombre.',
+        ]);
     }
 
     public function destroy(User $user): RedirectResponse
