@@ -8,10 +8,13 @@
 @php $aseoLevel = ($entry['aseo_priority'] ?? null) ? \App\Support\AseoPriority::for($entry['aseo_priority']) : null; @endphp
 <div class="card cat-{{ Str::slug($room->category->name) }} {{ in_array($room->id, $offeredRoomIds ?? [], true) ? 'offered-now' : '' }} {{ $aseoLevel ? 'aseo-first '.$aseoLevel['class'] : '' }} {{ $needsMaintenance ? 'needs-maintenance' : '' }} {{ (($status['eta_minutes'] ?? 0) < 0 && ($status['current_booking'] ?? null)) ? 'overdue-room' : '' }} {{ $status['upcoming_count'] > 0 ? 'has-upcoming' : '' }} {{ $endingSoon ? 'ending-soon' : '' }}" @if ($endingSoon) data-ending-soon="{{ $status['current_booking']->code }}" @endif data-wing="{{ $room->wing ?? 'none' }}" data-href="{{ $cardTarget }}">
     @if ($aseoLevel)
-        <span class="aseo-priority {{ $aseoLevel['class'] }}" title="Tiene una reserva: conviene limpiarlo primero">{{ $aseoLevel['text'] }}</span>
+        <span class="aseo-priority {{ $aseoLevel['class'] }}" title="Tiene una reserva: conviene limpiarlo primero">{{ $aseoLevel['text'] }}@if (($status['next_booking'] ?? null)?->origin === 'catalogo') · 🌐 Online @endif</span>
     @endif
     <div class="card-head">
         <b>{{ $room->name }}</b>
+        @if ($status['current_booking'] ?? null)
+            @include('rooms._origin', ['booking' => $status['current_booking']])
+        @endif
         @if ($offer)
             <span class="offer-badge" title="{{ $offer['label'] }}">{{ $offer['tag'] }}</span>
         @endif
@@ -96,7 +99,7 @@
                 <a class="checkin-btn" href="{{ route('bookings.checkin.show', $status['current_booking']->code) }}">Falta check-in — marcar ahora</a>
             @endif
         @elseif ($status['next_booking'])
-            <div class="eta">Próxima: {{ $status['next_booking']->starts_at->timezone('America/Santiago')->format('H:i') }}</div>
+            <div class="eta">Próxima: {{ $status['next_booking']->starts_at->timezone('America/Santiago')->format('H:i') }} @include('rooms._origin', ['booking' => $status['next_booking']])</div>
         @else
             <div class="eta">Disponible ahora</div>
         @endif

@@ -151,6 +151,13 @@
         .proxima-card .guest { font-size:12px; color:#ddd; margin-bottom:2px; }
         .proxima-card .when { font-size:11px; color:#e8c76f; font-weight:600; margin-bottom:8px; }
         .proxima-card form { margin-top:0; }
+        .proxima-card .origin-line { margin:2px 0 4px; }
+        /* Origen de la reserva: online resalta en azul; presencial y asistida van más suaves. */
+        .origin-tag { display:inline-block; flex:none; font-size:10.5px; font-weight:700; line-height:1.5; border-radius:20px; padding:1px 8px; white-space:nowrap; border:1px solid transparent; }
+        .origin-tag.origin-catalogo { background:#1d6fd1; border-color:#1d6fd1; color:#fff; }
+        .origin-tag.origin-presencial { background:#eceef1; border-color:#c9ccd2; color:#42464e; }
+        .origin-tag.origin-recepcion { background:#efe6fb; border-color:#c9afe9; color:#5b2e91; }
+        .compact .origin-tag { font-size:9.5px; padding:0 6px; }
         .checkin-btn { display:block; width:100%; text-align:center; background:#ff7918; color:#fff; border:1px solid #ff7918; text-decoration:none; padding:8px; border-radius:7px; font-size:12.5px; font-weight:600; cursor:pointer; }
         .checkin-btn:hover { background:#df6209; }
 
@@ -750,6 +757,7 @@
                     <div class="card-head"><b>{{ $entry['room']->name }}</b></div>
                     <div class="cat">{{ $entry['room']->category->name }}</div>
                     <div class="guest">{{ $entry['status']['next_booking']->customer->name }}</div>
+                    <div class="origin-line">@include('rooms._origin', ['booking' => $entry['status']['next_booking']])</div>
                     <div class="when">
                         @if ($mins > 0) llega en {{ \App\Support\TimeFormat::minutes($mins) }}
                         @elseif ($mins === 0) llegando ahora
