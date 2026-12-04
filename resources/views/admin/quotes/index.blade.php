@@ -3,6 +3,12 @@
 @section('title', 'Cotizaciones')
 
 @section('content')
+<style>
+    /* Todos los botones de la lista del mismo alto y en una sola línea. */
+    .q-actions { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
+    .q-actions form { margin:0; display:flex; }
+    .q-actions .btn, .q-actions .danger-btn { display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 14px !important; margin:0; font-size:13px; line-height:1; white-space:nowrap; text-decoration:none; box-sizing:border-box; }
+</style>
 @php
     $money = fn ($n) => '$'.number_format((int) $n, 0, ',', '.');
     $dur = fn ($m) => $m % 60 === 0 ? ($m / 60).' h' : intdiv($m, 60).' h '.($m % 60).' min';
@@ -207,13 +213,14 @@
                     @php [$qFirst, $qLast] = array_pad(preg_split('/\s+/', trim($q->customer->name), 2), 2, ''); @endphp
                     <details>
                         <summary class="link" style="cursor:pointer;">Editar datos</summary>
-                        <form method="POST" action="{{ route('admin.quotes.contact', $q) }}" style="min-width:220px;">
+                        <form method="POST" action="{{ route('admin.quotes.contact', $q) }}" style="min-width:220px; max-width:320px;">
                             @csrf @method('PUT')
-                            <input name="first_name" value="{{ $qFirst }}" placeholder="Nombre" aria-label="Nombre" required>
-                            <input name="last_name" value="{{ $qLast }}" placeholder="Apellido" aria-label="Apellido">
-                            <input name="phone" value="{{ $q->customer->phone_e164 }}" placeholder="Teléfono" aria-label="Teléfono" required>
-                            <input type="email" name="email" value="{{ $q->customer->email }}" placeholder="Correo" aria-label="Correo">
-                            <button type="submit" class="btn secondary">Guardar</button>
+                            <p class="sub">Datos del cliente que salen en la cotización. El link no cambia.</p>
+                            <label>Nombre<input name="first_name" value="{{ $qFirst }}" required></label>
+                            <label>Apellido<input name="last_name" value="{{ $qLast }}"></label>
+                            <label>Teléfono (WhatsApp)<input name="phone" value="{{ $q->customer->phone_e164 }}" placeholder="+56 9 …" required></label>
+                            <label>Correo (opcional)<input type="email" name="email" value="{{ $q->customer->email }}"></label>
+                            <button type="submit" class="btn secondary">Guardar datos</button>
                         </form>
                     </details>
                 </td>
@@ -228,10 +235,11 @@
                     @endif
                 </td>
                 <td class="actions">
-                    <a class="link" href="{{ $url }}" target="_blank" rel="noopener">Ver</a>
+                    <div class="q-actions">
+                    <a class="btn secondary" href="{{ $url }}" target="_blank" rel="noopener">Ver</a>
                     @if ($state === 'pendiente')
                         <button type="button" class="btn secondary" data-copy="{{ $url }}">Copiar link</button>
-                        <a class="link" href="https://wa.me/{{ preg_replace('/\D/', '', (string) $q->customer->phone_e164) }}?text={{ rawurlencode($message) }}" target="_blank" rel="noopener">WhatsApp</a>
+                        <a class="btn secondary" href="https://wa.me/{{ preg_replace('/\D/', '', (string) $q->customer->phone_e164) }}?text={{ rawurlencode($message) }}" target="_blank" rel="noopener">WhatsApp</a>
                         <form class="inline" method="POST" action="{{ route('admin.quotes.reopen', $q) }}" onsubmit="return confirm('Se anula {{ $q->code }} y se abre como borrador. El link actual deja de servir. ¿Seguir?')">
                             @csrf
                             <button type="submit" class="btn secondary">Modificar</button>
@@ -241,6 +249,7 @@
                             <button type="submit" class="danger-btn">Anular</button>
                         </form>
                     @endif
+                    </div>
                 </td>
             </tr>
         @endforeach
