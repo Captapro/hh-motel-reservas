@@ -6,6 +6,9 @@
 @php
     $money = fn ($n) => '$'.number_format((int) $n, 0, ',', '.');
     $dur = fn ($m) => $m % 60 === 0 ? ($m / 60).' h' : intdiv($m, 60).' h '.($m % 60).' min';
+    // Lo escrito en el formulario manda; si no, lo guardado en el borrador.
+    $val = fn (string $key, $default = null) => old($key, $draft?->data[$key] ?? $default);
+    $chosen = array_map('intval', (array) $val('rooms', []));
 @endphp
 <div class="page-head">
     <div>
@@ -17,9 +20,33 @@
     <div class="errors">{{ $errors->first() }}</div>
 @endif
 
+@if ($drafts->isNotEmpty())
+<div class="card">
+    <h2>Borradores sin enviar</h2>
+    <table class="tbl-compact">
+        @foreach ($drafts as $d)
+            <tr>
+                <td>{{ trim(($d->data['first_name'] ?? '').' '.($d->data['last_name'] ?? '')) ?: 'Sin nombre' }}</td>
+                <td>{{ \Carbon\Carbon::parse($d->data['date'].' '.$d->data['time'])->format('d/m H:i') }} · {{ $dur((int) $d->data['duration']) }}</td>
+                <td>{{ count($d->data['rooms'] ?? []) }} Playroom(s)</td>
+                <td class="sub">guardado {{ $d->updated_at->timezone('America/Santiago')->format('d/m H:i') }}</td>
+                <td class="actions">
+                    <a class="link" href="{{ route('admin.quotes.index', ['draft' => $d->id]) }}">Seguir editando</a>
+                    <form class="inline" method="POST" action="{{ route('admin.quotes.drafts.destroy', $d) }}" onsubmit="return confirm('¿Eliminar este borrador?')">
+                        @csrf @method('DELETE')
+                        <button type="submit" class="danger-btn">Eliminar</button>
+                    </form>
+                </td>
+            </tr>
+        @endforeach
+    </table>
+</div>
+@endif
+
 <div class="card">
     <h2>1. Cuándo</h2>
     <form method="GET" action="{{ route('admin.quotes.index') }}" class="add-row">
+        @if ($draft)<input type="hidden" name="draft" value="{{ $draft->id }}">@endif
         <div><label for="q-date">Fecha</label><input id="q-date" type="date" name="date" required value="{{ old('date', $search['date'] ?? '') }}"></div>
         <div><label for="q-time">Hora de llegada</label><input id="q-time" type="time" name="time" required value="{{ old('time', $search['time'] ?? '') }}"></div>
         <div><label for="q-duration">Duración</label>
@@ -31,6 +58,12 @@
         </div>
         <button type="submit" class="btn secondary">Ver Playrooms libres</button>
     </form>
+    @if ($unavailable->isNotEmpty())
+        <p class="sub" style="margin-bottom:4px;"><b>No aparecen en la lista:</b></p>
+        @foreach ($unavailable as $reason => $list)
+            <p class="sub" style="margin:2px 0;">{{ $list->pluck('room')->implode(', ') }}: {{ $reason }}.</p>
+        @endforeach
+    @endif
     @if ($problem)
         <p style="color:#e88a9a;">{{ $problem }}</p>
     @elseif ($searched && $options->isEmpty())
@@ -44,6 +77,7 @@
     <input type="hidden" name="date" value="{{ $search['date'] }}">
     <input type="hidden" name="time" value="{{ $search['time'] }}">
     <input type="hidden" name="duration" value="{{ $search['duration'] }}">
+    @if ($draft)<input type="hidden" name="draft_id" value="{{ $draft->id }}">@endif
     <div class="card">
         <h2>2. Playrooms y personas</h2>
         <table class="tbl-compact">
@@ -51,12 +85,12 @@
             @foreach ($options as $o)
                 @php $id = $o['room']->id; @endphp
                 <tr data-row data-price="{{ $o['price'] }}" data-extra="{{ $o['extra_price'] }}" data-base="{{ $o['base'] }}">
-                    <td><input type="checkbox" name="rooms[]" value="{{ $id }}" style="width:auto;" aria-label="Elegir {{ $o['room']->name }}" @checked(in_array($id, (array) old('rooms', [])))></td>
+                    <td><input type="checkbox" name="rooms[]" value="{{ $id }}" style="width:auto;" aria-label="Elegir {{ $o['room']->name }}" @checked(in_array($id, $chosen, true))></td>
                     <td>{{ $o['room']->name }}</td>
                     <td>{{ $money($o['price']) }}</td>
                     <td>{{ $o['base'] }} personas</td>
                     <td>{{ $money($o['extra_price']) }}</td>
-                    <td><input type="number" name="guests[{{ $id }}]" min="1" max="{{ $o['max'] }}" value="{{ old('guests.'.$id, $o['base']) }}" style="width:76px;" aria-label="Personas en {{ $o['room']->name }}"> <span class="sub">máx. {{ $o['max'] }}</span></td>
+                    <td><input type="number" name="guests[{{ $id }}]" min="1" max="{{ $o['max'] }}" value="{{ old('guests.'.$id, $draft?->data['guests'][$id] ?? $o['base']) }}" style="width:76px;" aria-label="Personas en {{ $o['room']->name }}"> <span class="sub">máx. {{ $o['max'] }}</span></td>
                     <td style="text-align:right;" data-sub>—</td>
                 </tr>
             @endforeach
@@ -67,20 +101,29 @@
     <div class="card">
         <h2>3. Cliente</h2>
         <div class="row2">
-            <div><label for="c-name">Nombre</label><input id="c-name" name="name" required value="{{ old('name') }}"></div>
-            <div><label for="c-phone">Teléfono (WhatsApp)</label><input id="c-phone" name="phone" required value="{{ old('phone') }}" placeholder="+56 9 …"></div>
-            <div><label for="c-email">Correo (opcional)</label><input id="c-email" type="email" name="email" value="{{ old('email') }}"></div>
+            <div><label for="c-first">Nombre</label><input id="c-first" name="first_name" required value="{{ $val('first_name') }}"></div>
+            <div><label for="c-last">Apellido</label><input id="c-last" name="last_name" value="{{ $val('last_name') }}"></div>
         </div>
+        <div class="row2">
+            <div><label for="c-phone">Teléfono (WhatsApp)</label><input id="c-phone" name="phone" required value="{{ $val('phone') }}" placeholder="+56 9 …"></div>
+            <div><label for="c-email">Correo (opcional)</label><input id="c-email" type="email" name="email" value="{{ $val('email') }}"></div>
+        </div>
+        <p class="sub">Si el teléfono ya es de un cliente, se completan sus datos; lo que cambies actualiza su ficha.</p>
         <label for="c-hold">Guardar los Playrooms por</label>
         <select id="c-hold" name="hold_hours" style="max-width:220px;">
             @foreach ($holdHours as $h)
-                <option value="{{ $h }}" @selected((int) old('hold_hours', 24) === $h)>{{ $h }} horas</option>
+                <option value="{{ $h }}" @selected((int) $val('hold_hours', 24) === $h)>{{ $h }} horas</option>
             @endforeach
         </select>
         <p class="sub">Si no paga en ese plazo, se liberan solos. El plazo nunca pasa de la hora de llegada.</p>
-        <label for="c-notes">Mensaje para el cliente (opcional, lo ve en la cotización)</label>
-        <textarea id="c-notes" name="notes" rows="2" maxlength="500">{{ old('notes') }}</textarea>
-        <p><button type="submit" class="btn">Crear cotización y guardar Playrooms</button></p>
+        <label for="c-notes">Nota para el cliente (opcional, la ve en la cotización)</label>
+        <textarea id="c-notes" name="notes" rows="2" maxlength="500" placeholder="Ej.: ¡Gracias por elegirnos! Les tendremos todo listo.">{{ $val('notes') }}</textarea>
+        <label for="c-instructions">Indicaciones (una por línea; puedes cambiarlas)</label>
+        <textarea id="c-instructions" name="instructions" rows="5" maxlength="1500">{{ $val('instructions', \App\Models\Quote::DEFAULT_INSTRUCTIONS) }}</textarea>
+        <p>
+            <button type="submit" class="btn">Crear cotización y guardar Playrooms</button>
+            <button type="submit" class="btn secondary" name="action" value="draft" formnovalidate>Guardar borrador</button>
+        </p>
     </div>
 </form>
 <script>
@@ -100,6 +143,20 @@
         }
         document.getElementById('quote-form').addEventListener('input', refresh);
         refresh();
+
+        // Con el teléfono completo se traen los datos del cliente, sin pisar lo ya escrito.
+        const phone = document.getElementById('c-phone');
+        phone.addEventListener('change', async () => {
+            try {
+                const response = await fetch(@json(route('customers.lookup')) + '?phone=' + encodeURIComponent(phone.value), { headers: { Accept: 'application/json' } });
+                const data = await response.json();
+                if (!data.found) return;
+                for (const [id, value] of [['c-first', data.first_name], ['c-last', data.last_name], ['c-email', data.email]]) {
+                    const input = document.getElementById(id);
+                    if (!input.value && value) input.value = value;
+                }
+            } catch (e) { /* sin autocompletar: se escribe a mano */ }
+        });
     })();
 </script>
 @endif
@@ -120,7 +177,21 @@
             @endphp
             <tr>
                 <td>{{ $q->code }}</td>
-                <td>{{ $q->customer->name }}<br><span class="sub">{{ $q->customer->phone_e164 }}</span></td>
+                <td>
+                    {{ $q->customer->name }}<br><span class="sub">{{ $q->customer->phone_e164 }}@if ($q->customer->email)<br>{{ $q->customer->email }}@endif</span>
+                    @php [$qFirst, $qLast] = array_pad(preg_split('/\s+/', trim($q->customer->name), 2), 2, ''); @endphp
+                    <details>
+                        <summary class="link" style="cursor:pointer;">Editar datos</summary>
+                        <form method="POST" action="{{ route('admin.quotes.contact', $q) }}" style="min-width:220px;">
+                            @csrf @method('PUT')
+                            <input name="first_name" value="{{ $qFirst }}" placeholder="Nombre" aria-label="Nombre" required>
+                            <input name="last_name" value="{{ $qLast }}" placeholder="Apellido" aria-label="Apellido">
+                            <input name="phone" value="{{ $q->customer->phone_e164 }}" placeholder="Teléfono" aria-label="Teléfono" required>
+                            <input type="email" name="email" value="{{ $q->customer->email }}" placeholder="Correo" aria-label="Correo">
+                            <button type="submit" class="btn secondary">Guardar</button>
+                        </form>
+                    </details>
+                </td>
                 <td>{{ $first?->starts_at->timezone('America/Santiago')->format('d/m H:i') }}</td>
                 <td>@foreach ($q->bookings as $b)<a class="link" href="{{ route('reservations.show', $b->code) }}">{{ $b->room?->name }}</a>@if (! $loop->last), @endif @endforeach</td>
                 <td>{{ $money($q->total()) }}</td>
@@ -135,6 +206,10 @@
                     @if ($state === 'pendiente')
                         <button type="button" class="btn secondary" data-copy="{{ $url }}">Copiar link</button>
                         <a class="link" href="https://wa.me/{{ preg_replace('/\D/', '', (string) $q->customer->phone_e164) }}?text={{ rawurlencode($message) }}" target="_blank" rel="noopener">WhatsApp</a>
+                        <form class="inline" method="POST" action="{{ route('admin.quotes.reopen', $q) }}" onsubmit="return confirm('Se anula {{ $q->code }} y se abre como borrador. El link actual deja de servir. ¿Seguir?')">
+                            @csrf
+                            <button type="submit" class="btn secondary">Modificar</button>
+                        </form>
                         <form class="inline" method="POST" action="{{ route('admin.quotes.destroy', $q) }}" onsubmit="return confirm('¿Anular {{ $q->code }} y liberar los Playrooms?')">
                             @csrf @method('DELETE')
                             <button type="submit" class="danger-btn">Anular</button>

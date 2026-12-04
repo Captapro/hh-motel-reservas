@@ -474,6 +474,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::get('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'index'])->name('quotes.index');
         Route::post('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'store'])->name('quotes.store');
         Route::delete('/cotizaciones/{quote}', [App\Http\Controllers\Admin\QuoteController::class, 'destroy'])->name('quotes.destroy');
+        Route::put('/cotizaciones/{quote}/contacto', [App\Http\Controllers\Admin\QuoteController::class, 'contact'])->name('quotes.contact');
+        Route::post('/cotizaciones/{quote}/modificar', [App\Http\Controllers\Admin\QuoteController::class, 'reopen'])->name('quotes.reopen');
+        Route::delete('/cotizaciones/borradores/{draft}', [App\Http\Controllers\Admin\QuoteController::class, 'destroyDraft'])->name('quotes.drafts.destroy');
         // Ventas que quedaron en la planilla en vez del sistema.
         Route::get('/venta-pasada', [PastSaleController::class, 'create'])->name('past_sales.create');
         Route::post('/venta-pasada', [PastSaleController::class, 'store'])->name('past_sales.store');

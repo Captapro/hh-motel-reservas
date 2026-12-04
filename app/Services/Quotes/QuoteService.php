@@ -22,9 +22,19 @@ class QuoteService
     /** ¿Se puede ofrecer este Playroom para ese horario? */
     public function isFree(Room $room, Carbon $startsAt, int $durationMinutes): bool
     {
-        return $room->isBookableAt($startsAt)
-            && $room->isFloorWingEnabled(OperationalSetting::current())
-            && $this->availability->isAvailable($room, $startsAt, $startsAt->copy()->addMinutes($durationMinutes));
+        return $this->unavailableReason($room, $startsAt, $durationMinutes) === null;
+    }
+
+    /** Por qué no se puede ofrecer, en palabras para quien cotiza; null si está libre. */
+    public function unavailableReason(Room $room, Carbon $startsAt, int $durationMinutes): ?string
+    {
+        return match (true) {
+            ! $room->category->is_active => 'categoría apagada',
+            ! $room->isBookableAt($startsAt) => $room->operational_status === 'aseo' ? 'en aseo' : 'fuera de servicio',
+            ! $room->isFloorWingEnabled(OperationalSetting::current()) => 'ala apagada en el tablero',
+            ! $this->availability->isAvailable($room, $startsAt, $startsAt->copy()->addMinutes($durationMinutes)) => 'ocupado o reservado en ese horario',
+            default => null,
+        };
     }
 
     /**
@@ -32,7 +42,7 @@ class QuoteService
      *
      * @param  array<int, int>  $guestsByRoom  id del Playroom => personas
      */
-    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId): Quote
+    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null): Quote
     {
         Booking::releaseExpired();
         $rooms = Room::with('category')->whereIn('id', array_keys($guestsByRoom))->get()->sortBy('name');
@@ -43,12 +53,12 @@ class QuoteService
             }
         }
 
-        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms) {
+        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions) {
             // La retención nunca pasa de la hora de llegada.
             $expiresAt = now()->addHours($holdHours)->min($startsAt->copy());
             $quote = Quote::create([
                 'token' => Str::random(40), 'customer_id' => $customer->id, 'created_by' => $userId,
-                'notes' => $notes, 'expires_at' => $expiresAt,
+                'notes' => $notes, 'instructions' => $instructions, 'expires_at' => $expiresAt,
             ]);
             $quote->update(['code' => 'COT-'.str_pad((string) $quote->id, 4, '0', STR_PAD_LEFT)]);
 

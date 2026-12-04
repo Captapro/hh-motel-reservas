@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Models\Quote;
+use App\Models\QuoteDraft;
 use App\Models\RateRule;
 use App\Models\RateRulePrice;
 use App\Models\RateRuleWindow;
@@ -68,7 +69,7 @@ class QuoteTest extends TestCase
         [$a, $b, $c] = array_column(array_map(fn (Room $r) => ['id' => $r->id], $this->rooms), 'id');
         $this->post(route('admin.quotes.store'), $extra + [
             'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180,
-            'name' => 'Grupo Prueba', 'phone' => '911112222', 'hold_hours' => 24,
+            'first_name' => 'Grupo', 'last_name' => 'Prueba', 'phone' => '911112222', 'hold_hours' => 24,
             'rooms' => [$a, $b, $c], 'guests' => [$a => 2, $b => 3, $c => 4],
         ])->assertSessionHasNoErrors();
 
@@ -105,7 +106,7 @@ class QuoteTest extends TestCase
 
         $ids = array_map(fn (Room $r) => $r->id, $this->rooms);
         $this->post(route('admin.quotes.store'), [
-            'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180, 'name' => 'Otro', 'phone' => '933334444',
+            'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180, 'first_name' => 'Otro', 'phone' => '933334444',
             'hold_hours' => 24, 'rooms' => $ids, 'guests' => array_fill_keys($ids, 2),
         ])->assertSessionHasErrors('rooms');
 
@@ -176,6 +177,52 @@ class QuoteTest extends TestCase
         $paid = $this->createQuote();
         app(MercadoPagoPayments::class)->record($this->approved($paid, 75000, 901));
         $this->delete(route('admin.quotes.destroy', $paid))->assertSessionHasErrors('quote');
+    }
+
+    public function test_a_draft_holds_nothing_and_becomes_a_quote_that_can_be_reopened(): void
+    {
+        $id = $this->rooms[0]->id;
+        $form = ['date' => '2026-10-05', 'time' => '20:00', 'duration' => 180, 'rooms' => [$id], 'guests' => [$id => 3]];
+
+        $this->post(route('admin.quotes.store'), $form + ['action' => 'draft'])->assertSessionHasNoErrors();
+        $draft = QuoteDraft::firstOrFail();
+        $this->assertSame(0, Booking::count());
+        $this->get(route('admin.quotes.index', ['draft' => $draft->id]))->assertOk()->assertSee('Borradores sin enviar')->assertSee('Guardar borrador');
+
+        $this->post(route('admin.quotes.store'), $form + ['draft_id' => $draft->id, 'first_name' => 'Grupo', 'phone' => '911112222',
+            'hold_hours' => 24, 'notes' => 'Nota de prueba', 'instructions' => "Traer cédula\nLlegar a la hora"])->assertSessionHasNoErrors();
+        $this->assertSame(0, QuoteDraft::count());
+        $quote = Quote::firstOrFail();
+        $this->get(route('quotes.show', $quote->token))->assertOk()->assertSee('Nota de prueba')->assertSee('Llegar a la hora')->assertSee('hh-logo-wide.png');
+
+        $this->post(route('admin.quotes.reopen', $quote))->assertSessionHasNoErrors();
+        $this->assertSame('anulada', $quote->fresh()->state());
+        $this->assertSame([$id], QuoteDraft::firstOrFail()->data['rooms']);
+        $this->assertSame('20:00', QuoteDraft::firstOrFail()->data['time']);
+    }
+
+    public function test_it_says_why_a_playroom_is_not_offered(): void
+    {
+        $this->rooms[1]->update(['operational_status' => 'mantencion']);
+
+        $this->get(route('admin.quotes.index', ['date' => '2026-10-05', 'time' => '20:00', 'duration' => 180]))
+            ->assertOk()->assertSee('GO 102: fuera de servicio');
+    }
+
+    public function test_the_contact_can_be_corrected_without_remaking_the_quote(): void
+    {
+        $quote = $this->createQuote();
+        $this->put(route('admin.quotes.contact', $quote), ['first_name' => 'Camila', 'last_name' => 'Rojas', 'phone' => '955556666', 'email' => 'camila@example.com'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(['Camila Rojas', 'camila@example.com'], [$quote->customer->fresh()->name, $quote->customer->fresh()->email]);
+        $this->assertSame($quote->token, $quote->fresh()->token);
+        $this->get(route('quotes.show', $quote->token))->assertSee('Camila Rojas')->assertSee('camila@example.com');
+
+        // El mismo teléfono en otra cotización actualiza la ficha con lo recién escrito.
+        $this->createQuote(['first_name' => 'Camila', 'last_name' => 'Soto', 'phone' => '955556666', 'date' => '2026-10-08']);
+        $this->assertSame('Camila Soto', $quote->customer->fresh()->name);
+        $this->assertSame('camila@example.com', $quote->customer->fresh()->email);
     }
 
     public function test_only_an_administrator_can_quote(): void

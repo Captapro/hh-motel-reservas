@@ -30,7 +30,7 @@ class QuotePublicController extends Controller
             }
         }
         Booking::releaseExpired();
-        $quote->load('customer', 'bookings.room.category', 'bookings.addons', 'bookings.payments');
+        $quote->load('customer', 'bookings.room.category', 'bookings.room.furniture', 'bookings.addons', 'bookings.payments');
 
         return view('quotes.show', [
             'quote' => $quote,

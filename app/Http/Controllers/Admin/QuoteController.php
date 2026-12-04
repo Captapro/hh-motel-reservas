@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Exceptions\PricingException;
 use App\Exceptions\RoomNotAvailableException;
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\Customer;
 use App\Models\Quote;
+use App\Models\QuoteDraft;
 use App\Models\RateRulePrice;
 use App\Models\Room;
 use App\Services\Pricing\PriceCalculator;
@@ -23,16 +25,29 @@ class QuoteController extends Controller
 {
     private const HOLD_HOURS = [2, 6, 12, 24, 48, 72];
 
+    private const CONTACT_RULES = [
+        'first_name' => ['required', 'string', 'max:60'],
+        'last_name' => ['nullable', 'string', 'max:60'],
+        'phone' => ['required', 'string', 'max:30', 'regex:/(\D*\d){9,}/'],
+        'email' => ['nullable', 'email', 'max:120'],
+    ];
+
+    private const CONTACT_LABELS = ['first_name' => 'nombre', 'last_name' => 'apellido', 'phone' => 'teléfono', 'email' => 'correo'];
+
     public function index(Request $request, QuoteService $quotes, PriceCalculator $prices): View
     {
         Booking::releaseExpired();
+        $draft = $request->filled('draft') ? QuoteDraft::find($request->integer('draft')) : null;
         $search = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
             'time' => ['nullable', 'date_format:H:i'],
             'duration' => ['nullable', 'integer', 'min:30'],
         ]);
+        // Al abrir un borrador, la búsqueda sale de lo guardado.
+        $search += array_filter(array_intersect_key($draft?->data ?? [], array_flip(['date', 'time', 'duration'])));
 
         $options = collect();
+        $unavailable = collect();
         $searched = filled($search['date'] ?? null) && filled($search['time'] ?? null) && filled($search['duration'] ?? null);
         $problem = null;
         if ($searched) {
@@ -41,14 +56,18 @@ class QuoteController extends Controller
             if ($startsAt->isPast()) {
                 $problem = 'Esa fecha y hora ya pasaron.';
             } else {
+                $label = $minutes % 60 === 0 ? ($minutes / 60).' h' : $minutes.' min';
                 foreach (Room::with('category')->orderBy('name')->get() as $room) {
-                    if (! $room->category->is_active || ! $quotes->isFree($room, $startsAt, $minutes)) {
+                    if ($reason = $quotes->unavailableReason($room, $startsAt, $minutes)) {
+                        $unavailable->push(['room' => $room->name, 'reason' => $reason]);
+
                         continue;
                     }
                     try {
                         $price = $prices->calculate($room, $startsAt, $startsAt->copy()->addMinutes($minutes), $minutes, 1);
                     } catch (PricingException $e) {
                         $problem = $e->getMessage();
+                        $unavailable->push(['room' => $room->name, 'reason' => 'no tiene tarifa de '.$label.' en ese horario']);
 
                         continue;
                     }
@@ -67,6 +86,9 @@ class QuoteController extends Controller
             'search' => $search,
             'searched' => $searched,
             'options' => $options,
+            'unavailable' => $unavailable->groupBy('reason'),
+            'draft' => $draft,
+            'drafts' => QuoteDraft::latest('updated_at')->limit(20)->get(),
             'problem' => $options->isEmpty() ? $problem : null,
             'durations' => RateRulePrice::query()->distinct()->orderBy('duration_minutes')->pluck('duration_minutes'),
             'holdHours' => self::HOLD_HOURS,
@@ -76,20 +98,22 @@ class QuoteController extends Controller
 
     public function store(Request $request, QuoteService $quotes): RedirectResponse
     {
+        if ($request->input('action') === 'draft') {
+            return $this->saveDraft($request);
+        }
         $data = $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
             'time' => ['required', 'date_format:H:i'],
             'duration' => ['required', 'integer', 'min:30'],
-            'name' => ['required', 'string', 'max:120'],
-            'phone' => ['required', 'string', 'max:30', 'regex:/(\D*\d){9,}/'],
-            'email' => ['nullable', 'email', 'max:120'],
+            ...self::CONTACT_RULES,
             'hold_hours' => ['required', 'in:'.implode(',', self::HOLD_HOURS)],
             'notes' => ['nullable', 'string', 'max:500'],
+            'instructions' => ['nullable', 'string', 'max:1500'],
+            'draft_id' => ['nullable', 'integer'],
             'rooms' => ['required', 'array', 'min:1', 'max:15'],
             'rooms.*' => ['integer', 'exists:rooms,id'],
             'guests' => ['required', 'array'],
-        ], ['rooms.required' => 'Marca al menos un Playroom.', 'phone.regex' => 'Escribe el teléfono completo.'],
-            ['name' => 'nombre', 'phone' => 'teléfono', 'email' => 'correo']);
+        ], ['rooms.required' => 'Marca al menos un Playroom.', 'phone.regex' => 'Escribe el teléfono completo.'], self::CONTACT_LABELS);
 
         $startsAt = Carbon::parse($data['date'].' '.$data['time']);
         if ($startsAt->isPast()) {
@@ -97,23 +121,115 @@ class QuoteController extends Controller
         }
         $guests = collect($data['rooms'])->mapWithKeys(fn ($id) => [(int) $id => max(1, (int) ($data['guests'][$id] ?? 2))])->all();
 
-        $customer = Customer::firstOrCreate(['phone_e164' => Phone::toE164($data['phone'])],
-            ['name' => trim($data['name']), 'email' => $data['email'] ?? null]);
-        if (! $customer->email && filled($data['email'] ?? null)) {
-            $customer->update(['email' => $data['email']]);
-        }
+        $customer = Customer::firstOrCreate(['phone_e164' => Phone::toE164($data['phone'])], ['name' => $this->fullName($data)]);
+        // Lo escrito en la cotización actualiza la ficha del cliente; un correo vacío no borra el que ya tiene.
+        $this->updateContact($customer, ['name' => $this->fullName($data)] + (filled($data['email'] ?? null) ? ['email' => $data['email']] : []));
         if ($customer->blacklist_status === 'blocked') {
             return back()->withInput()->withErrors(['phone' => 'Ese cliente está bloqueado.']);
         }
 
         try {
-            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id());
+            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null);
         } catch (RoomNotAvailableException|PricingException $e) {
             return back()->withInput()->withErrors(['rooms' => $e->getMessage()]);
         }
 
+        QuoteDraft::whereKey($data['draft_id'] ?? 0)->delete();
+
         return redirect()->route('admin.quotes.index')
             ->with('status', 'Cotización '.$quote->code.' creada por $'.number_format($quote->total(), 0, ',', '.').'. Copia el link y mándaselo al cliente.');
+    }
+
+    /** Guarda el formulario tal como está, sin crear reservas ni retener Playrooms. */
+    private function saveDraft(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'time' => ['required', 'date_format:H:i'],
+            'duration' => ['required', 'integer', 'min:30'],
+            'first_name' => ['nullable', 'string', 'max:60'],
+            'last_name' => ['nullable', 'string', 'max:60'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'email' => ['nullable', 'string', 'max:120'],
+            'hold_hours' => ['nullable', 'integer'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'instructions' => ['nullable', 'string', 'max:1500'],
+            'rooms' => ['nullable', 'array', 'max:30'],
+            'rooms.*' => ['integer'],
+            'guests' => ['nullable', 'array'],
+        ]);
+        $draft = QuoteDraft::find($request->integer('draft_id')) ?? new QuoteDraft(['created_by' => auth()->id()]);
+        $draft->data = $data;
+        $draft->save();
+
+        return redirect()->route('admin.quotes.index', ['draft' => $draft->id])
+            ->with('status', 'Borrador guardado. Los Playrooms no quedan retenidos hasta que crees la cotización.');
+    }
+
+    public function destroyDraft(QuoteDraft $draft): RedirectResponse
+    {
+        $draft->delete();
+
+        return redirect()->route('admin.quotes.index')->with('status', 'Borrador eliminado.');
+    }
+
+    /** Modificar una cotización sin pagos: se anula (libera los Playrooms) y vuelve como borrador. */
+    public function reopen(Quote $quote, QuoteService $quotes): RedirectResponse
+    {
+        $quote->load('bookings', 'customer');
+        $first = $quote->bookings->first();
+        if (! $first || ! $quotes->annul($quote, auth()->id())) {
+            return back()->withErrors(['quote' => 'No se puede modificar: ya tiene un pago o un check-in.']);
+        }
+        $starts = $first->starts_at->copy()->setTimezone(config('app.timezone'));
+        $draft = QuoteDraft::create(['created_by' => auth()->id(), 'data' => [
+            'date' => $starts->format('Y-m-d'), 'time' => $starts->format('H:i'),
+            'duration' => (int) $first->starts_at->diffInMinutes($first->ends_at),
+            ...$this->nameParts($quote->customer->name), 'phone' => $quote->customer->phone_e164, 'email' => $quote->customer->email,
+            'notes' => $quote->notes, 'instructions' => $quote->instructions,
+            'rooms' => $quote->bookings->pluck('room_id')->all(),
+            'guests' => $quote->bookings->pluck('guests_count', 'room_id')->all(),
+        ]]);
+
+        return redirect()->route('admin.quotes.index', ['draft' => $draft->id])
+            ->with('status', 'Cotización '.$quote->code.' anulada y abierta como borrador. Al crearla de nuevo tendrá un link nuevo.');
+    }
+
+    /** Corregir los datos del cliente sin rehacer la cotización: el link no cambia. */
+    public function contact(Request $request, Quote $quote): RedirectResponse
+    {
+        $data = $request->validate(self::CONTACT_RULES, ['phone.regex' => 'Escribe el teléfono completo.'], self::CONTACT_LABELS);
+        $phone = Phone::toE164($data['phone']);
+        $customer = $quote->customer;
+        if (Customer::where('phone_e164', $phone)->whereKeyNot($customer->id)->exists()) {
+            return back()->withErrors(['quote' => 'Ese teléfono ya es de otro cliente. Anula la cotización y créala con ese número.']);
+        }
+        $this->updateContact($customer, ['name' => $this->fullName($data), 'phone_e164' => $phone, 'email' => $data['email'] ?? null]);
+
+        return back()->with('status', 'Datos de '.$quote->code.' actualizados.');
+    }
+
+    private function fullName(array $data): string
+    {
+        return trim($data['first_name'].' '.($data['last_name'] ?? ''));
+    }
+
+    private function nameParts(string $name): array
+    {
+        $parts = preg_split('/\s+/', trim($name), 2);
+
+        return ['first_name' => $parts[0] ?? '', 'last_name' => $parts[1] ?? ''];
+    }
+
+    private function updateContact(Customer $customer, array $changes): void
+    {
+        $customer->fill($changes);
+        if (! $customer->isDirty()) {
+            return;
+        }
+        $old = array_intersect_key($customer->getOriginal(), $customer->getDirty());
+        $customer->save();
+        AuditLog::record(auth()->id(), 'cliente.editar', 'Customer', $customer->id, $old, $customer->only(array_keys($old)));
     }
 
     public function destroy(Quote $quote, QuoteService $quotes): RedirectResponse

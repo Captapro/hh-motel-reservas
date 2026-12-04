@@ -17,6 +17,12 @@ class Quote extends Model
 
     protected $guarded = [];
 
+    /** Indicaciones que parten escritas en toda cotización nueva; se pueden editar. Una por línea. */
+    public const DEFAULT_INSTRUCTIONS = "Todos deben ser mayores de 18 años y traer su cédula de identidad.\n"
+        ."Al llegar, muestren esta cotización pagada en recepción.\n"
+        ."Estamos en Almirante Barroso 334, Santiago Centro, a pasos del Metro Santa Ana.\n"
+        .'No tenemos estacionamiento propio; hay estacionamientos privados cerca, por calle Compañía.';
+
     protected function casts(): array
     {
         return ['expires_at' => 'datetime', 'annulled_at' => 'datetime'];
