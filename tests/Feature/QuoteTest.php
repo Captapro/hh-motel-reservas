@@ -230,4 +230,76 @@ class QuoteTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('admin.quotes.index'))->assertRedirect();
         $this->assertSame(0, Quote::count());
     }
+
+    public function test_an_event_without_playrooms_is_paid_as_a_counter_sale(): void
+    {
+        config(['services.mercadopago.access_token' => 'TEST-token', 'services.ghl.webhook_confirmada' => 'https://ghl.test/confirmada']);
+        Http::fake([
+            'ghl.test/*' => Http::response(),
+            'api.mercadopago.com/checkout/preferences' => Http::response(['init_point' => 'https://mp.test/pagar']),
+        ]);
+        $quote = $this->createQuote(['rooms' => [], 'guests' => [], 'items' => [
+            ['description' => 'Arriendo 3er piso Sur', 'quantity' => 1, 'unit_price' => 150000],
+            ['description' => 'Botella', 'quantity' => 2, 'unit_price' => 10000],
+            ['description' => '', 'quantity' => 1, 'unit_price' => ''],
+        ]]);
+
+        $this->assertSame([170000, 'pendiente', 0], [$quote->total(), $quote->state(), Booking::count()]);
+        $this->get(route('admin.quotes.index'))->assertOk()->assertSee('Arriendo 3er piso Sur');
+        $this->get(route('quotes.show', $quote->token))->assertOk()->assertSee('$170.000')->assertSee('2 × $10.000')->assertDontSee('Playrooms guardados');
+        $this->get(route('quotes.pay', $quote->token))->assertRedirect('https://mp.test/pagar');
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'preferences') && $r['items'][0]['unit_price'] === 170000 && $r['items'][0]['description'] === 'Evento');
+
+        $payments = app(MercadoPagoPayments::class);
+        $this->assertSame('registrado', $payments->record($this->approved($quote, 170000)));
+        $this->assertSame('ya_registrado', $payments->record($this->approved($quote, 170000)));
+        $this->assertSame([1, 170000], [CounterSale::count(), CounterSale::first()->amount]);
+        $this->assertSame('pagada', $quote->fresh()->state());
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'ghl.test') && $r['codigo'] === 'COT-0001' && $r['total'] === '$170.000' && $r['token'] === $quote->token);
+        $this->get(route('bookings.pass.preview', $quote->token))->assertRedirect(route('quotes.show', $quote->token));
+        $this->getJson(route('rooms.pass_scans'))->assertOk()->assertJsonFragment(['code' => 'COT-0001', 'room' => 'Evento']);
+        $this->delete(route('admin.quotes.destroy', $quote))->assertSessionHasErrors('quote');
+
+        Cache::flush();
+        Http::fake(['api.mercadopago.com/*' => Http::response(['results' => [$this->approved($quote, 170000)]])]);
+        $data = $this->get(route('admin.mercadopago.index', ['mes' => '2026-10']))->assertOk()->viewData('data');
+        $this->assertSame(['Reserva online', true], [$data['rows'][0]['channel'], (bool) $data['rows'][0]['in_system']]);
+        $this->assertCount(0, $data['missing_in_mp']);
+
+        $this->assertSame('devuelto', $payments->record(['status' => 'refunded'] + $this->approved($quote, 170000)));
+        $this->assertSame('anulada', $quote->fresh()->state());
+    }
+
+    public function test_free_lines_are_charged_with_the_playrooms_and_everyone_gets_the_full_confirmation(): void
+    {
+        config(['services.ghl.webhook_confirmada' => 'https://ghl.test/confirmada']);
+        Http::fake(['ghl.test/*' => Http::response()]);
+        $quote = $this->createQuote(['items' => [['description' => 'Decoración', 'quantity' => 1, 'unit_price' => 30000]]]);
+
+        $this->assertSame(105000, $quote->total());
+        $this->get(route('quotes.show', $quote->token))->assertOk()->assertSee('Decoración')->assertSee('$105.000')->assertDontSee('Consumos y extras');
+
+        $this->assertSame('registrado', app(MercadoPagoPayments::class)->record($this->approved($quote, 105000)));
+        $this->assertSame('pagada', $quote->fresh()->state());
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'ghl.test') && $r['total'] === '$105.000' && $r['saldo'] === '$0'
+            && $r['habitacion'] === 'GO 101, GO 102 y GO 103' && $r['personas'] === '9');
+        Http::assertSentCount(1);
+
+        $token = $quote->bookings->first()->pass_token;
+        $this->get(route('quotes.show', $quote->token))->assertSee('Tus pases')->assertSee(route('bookings.pass.preview', $token));
+        $this->get(route('bookings.pass.preview', $token))->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->get(route('catalog.booked', $token))->assertRedirect(route('quotes.show', $quote->token));
+    }
+
+    public function test_an_empty_quote_is_rejected_and_an_event_can_be_reopened(): void
+    {
+        $this->post(route('admin.quotes.store'), ['date' => '2026-10-05', 'time' => '20:00', 'duration' => 180,
+            'first_name' => 'Grupo', 'phone' => '911112222', 'hold_hours' => 24])->assertSessionHasErrors('rooms');
+        $quote = $this->createQuote(['rooms' => [], 'guests' => [], 'items' => [['description' => 'Evento', 'quantity' => 1, 'unit_price' => 50000]]]);
+
+        $this->post(route('admin.quotes.reopen', $quote))->assertSessionHasNoErrors();
+        $this->assertSame('anulada', $quote->fresh()->state());
+        $this->assertSame('Evento', QuoteDraft::firstOrFail()->data['items'][0]['description']);
+        $this->get(route('admin.quotes.index', ['draft' => QuoteDraft::firstOrFail()->id]))->assertOk()->assertSee('value="50000"', false);
+    }
 }

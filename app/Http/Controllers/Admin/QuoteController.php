@@ -32,6 +32,14 @@ class QuoteController extends Controller
         'email' => ['nullable', 'email', 'max:120'],
     ];
 
+    /** Líneas libres: evento, espacio o servicio con su valor. */
+    private const ITEM_RULES = [
+        'items' => ['nullable', 'array', 'max:12'],
+        'items.*.description' => ['nullable', 'string', 'max:150'],
+        'items.*.quantity' => ['nullable', 'integer', 'min:1', 'max:500'],
+        'items.*.unit_price' => ['nullable', 'integer', 'min:0', 'max:50000000'],
+    ];
+
     private const CONTACT_LABELS = ['first_name' => 'nombre', 'last_name' => 'apellido', 'phone' => 'teléfono', 'email' => 'correo'];
 
     public function index(Request $request, QuoteService $quotes, PriceCalculator $prices): View
@@ -90,9 +98,10 @@ class QuoteController extends Controller
             'draft' => $draft,
             'drafts' => QuoteDraft::latest('updated_at')->limit(20)->get(),
             'problem' => $options->isEmpty() ? $problem : null,
+            'canBuild' => $searched && Carbon::parse($search['date'].' '.$search['time'])->isFuture(),
             'durations' => RateRulePrice::query()->distinct()->orderBy('duration_minutes')->pluck('duration_minutes'),
             'holdHours' => self::HOLD_HOURS,
-            'quotes' => Quote::with('customer', 'bookings.room', 'bookings.addons', 'bookings.payments')->latest('id')->limit(40)->get(),
+            'quotes' => Quote::with('customer', 'bookings.room', 'bookings.addons', 'bookings.payments', 'counterSale')->latest('id')->limit(40)->get(),
         ]);
     }
 
@@ -110,16 +119,21 @@ class QuoteController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
             'instructions' => ['nullable', 'string', 'max:1500'],
             'draft_id' => ['nullable', 'integer'],
-            'rooms' => ['required', 'array', 'min:1', 'max:15'],
+            ...self::ITEM_RULES,
+            'rooms' => ['nullable', 'array', 'max:15'],
             'rooms.*' => ['integer', 'exists:rooms,id'],
-            'guests' => ['required', 'array'],
-        ], ['rooms.required' => 'Marca al menos un Playroom.', 'phone.regex' => 'Escribe el teléfono completo.'], self::CONTACT_LABELS);
+            'guests' => ['nullable', 'array'],
+        ], ['phone.regex' => 'Escribe el teléfono completo.'], self::CONTACT_LABELS);
+        $items = $this->items($data['items'] ?? []);
+        if (empty($data['rooms']) && ! $items) {
+            return back()->withInput()->withErrors(['rooms' => 'Marca al menos un Playroom o agrega un evento o servicio con su valor.']);
+        }
 
         $startsAt = Carbon::parse($data['date'].' '.$data['time']);
         if ($startsAt->isPast()) {
             return back()->withInput()->withErrors(['date' => 'Esa fecha y hora ya pasaron.']);
         }
-        $guests = collect($data['rooms'])->mapWithKeys(fn ($id) => [(int) $id => max(1, (int) ($data['guests'][$id] ?? 2))])->all();
+        $guests = collect($data['rooms'] ?? [])->mapWithKeys(fn ($id) => [(int) $id => max(1, (int) ($data['guests'][$id] ?? 2))])->all();
 
         $customer = Customer::firstOrCreate(['phone_e164' => Phone::toE164($data['phone'])], ['name' => $this->fullName($data)]);
         // Lo escrito en la cotización actualiza la ficha del cliente; un correo vacío no borra el que ya tiene.
@@ -129,7 +143,7 @@ class QuoteController extends Controller
         }
 
         try {
-            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null);
+            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null, $items);
         } catch (RoomNotAvailableException|PricingException $e) {
             return back()->withInput()->withErrors(['rooms' => $e->getMessage()]);
         }
@@ -154,6 +168,7 @@ class QuoteController extends Controller
             'hold_hours' => ['nullable', 'integer'],
             'notes' => ['nullable', 'string', 'max:500'],
             'instructions' => ['nullable', 'string', 'max:1500'],
+            ...self::ITEM_RULES,
             'rooms' => ['nullable', 'array', 'max:30'],
             'rooms.*' => ['integer'],
             'guests' => ['nullable', 'array'],
@@ -178,13 +193,16 @@ class QuoteController extends Controller
     {
         $quote->load('bookings', 'customer');
         $first = $quote->bookings->first();
-        if (! $first || ! $quotes->annul($quote, auth()->id())) {
+        $startsAt = $quote->startsAt();
+        $minutes = $first ? (int) $first->starts_at->diffInMinutes($first->ends_at) : (int) $quote->event_minutes;
+        if (! $startsAt || ! $quotes->annul($quote, auth()->id())) {
             return back()->withErrors(['quote' => 'No se puede modificar: ya tiene un pago o un check-in.']);
         }
-        $starts = $first->starts_at->copy()->setTimezone(config('app.timezone'));
+        $starts = $startsAt->copy()->setTimezone(config('app.timezone'));
         $draft = QuoteDraft::create(['created_by' => auth()->id(), 'data' => [
             'date' => $starts->format('Y-m-d'), 'time' => $starts->format('H:i'),
-            'duration' => (int) $first->starts_at->diffInMinutes($first->ends_at),
+            'duration' => $minutes,
+            'items' => $quote->items ?? [],
             ...$this->nameParts($quote->customer->name), 'phone' => $quote->customer->phone_e164, 'email' => $quote->customer->email,
             'notes' => $quote->notes, 'instructions' => $quote->instructions,
             'rooms' => $quote->bookings->pluck('room_id')->all(),
@@ -207,6 +225,15 @@ class QuoteController extends Controller
         $this->updateContact($customer, ['name' => $this->fullName($data), 'phone_e164' => $phone, 'email' => $data['email'] ?? null]);
 
         return back()->with('status', 'Datos de '.$quote->code.' actualizados.');
+    }
+
+    /** Solo las filas con descripción y valor; las vacías se ignoran. */
+    private function items(array $rows): array
+    {
+        return collect($rows)
+            ->filter(fn ($r) => filled($r['description'] ?? null) && (int) ($r['unit_price'] ?? 0) > 0)
+            ->map(fn ($r) => ['description' => trim($r['description']), 'quantity' => max(1, (int) ($r['quantity'] ?? 1)), 'unit_price' => (int) $r['unit_price']])
+            ->values()->all();
     }
 
     private function fullName(array $data): string

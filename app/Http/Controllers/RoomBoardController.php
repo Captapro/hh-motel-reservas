@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Quote;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\Combo;
@@ -228,6 +229,15 @@ class RoomBoardController extends Controller
         $payments = Booking::with(['customer', 'room'])->whereIn('code', collect($alerts)->pluck('code')->unique()->all())->get()->keyBy('code');
         $paid = collect($alerts)->map(function ($a, $paymentId) use ($payments) {
             $b = $payments->get($a['code']);
+
+            // Cotización de evento pagada: no tiene reserva.
+            if (! $b && str_starts_with($a['code'], 'COT-') && ($quote = Quote::with('customer')->where('code', $a['code'])->first())) {
+                return [
+                    'type' => 'pago', 'id' => 'pago:'.$paymentId, 'code' => $quote->code, 'customer' => $quote->customer->name,
+                    'room' => 'Evento', 'amount' => $a['amount'], 'review' => $a['review'], 'at' => $a['at'],
+                    'url' => route('quotes.show', $quote->token),
+                ];
+            }
 
             return $b ? [
                 'type' => 'pago',

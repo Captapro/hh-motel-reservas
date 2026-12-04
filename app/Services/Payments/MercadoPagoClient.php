@@ -77,7 +77,7 @@ class MercadoPagoClient
             'items' => [[
                 'id' => $quote->code,
                 'title' => 'Cotización HH Motel '.$quote->code,
-                'description' => $quote->bookings->count().' Playroom(s)',
+                'description' => $quote->bookings->count() ? $quote->bookings->count().' Playroom(s)' : 'Evento',
                 'quantity' => 1,
                 'currency_id' => 'CLP',
                 'unit_price' => $amount,

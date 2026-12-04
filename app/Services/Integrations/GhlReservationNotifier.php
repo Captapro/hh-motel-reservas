@@ -4,6 +4,7 @@ namespace App\Services\Integrations;
 
 use App\Models\Booking;
 use App\Models\Payment;
+use App\Models\Quote;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -35,6 +36,42 @@ class GhlReservationNotifier
             }
         } catch (Throwable $e) {
             Log::warning('GHL: no se pudo preparar el aviso de la reserva '.$booking->code, ['error' => $e->getMessage()]);
+        }
+    }
+
+    /** Evento o espacio pagado: mismo aviso de confirmación, con el detalle de la cotización. */
+    public function eventPaid(Quote $quote, int $amount): void
+    {
+        try {
+            $url = config('services.ghl.webhook_confirmada');
+            $customer = $quote->customer;
+            if (! filled($url) || (! filled($customer?->email) && ! filled($customer?->phone_e164))) {
+                return;
+            }
+            $tz = 'America/Santiago';
+            $money = fn (int $n) => '$'.number_format($n, 0, ',', '.');
+            $starts = $quote->event_at->copy()->timezone($tz);
+            $date = ucfirst($starts->locale('es')->isoFormat('dddd D [de] MMMM'));
+            $parts = preg_split('/\s+/', trim((string) $customer->name), 2);
+            $detail = implode(', ', array_column($quote->lines(), 'description'));
+
+            $response = Http::timeout(6)->acceptJson()->post($url, [
+                'first_name' => $parts[0] ?? '', 'last_name' => $parts[1] ?? '',
+                'email' => (string) $customer->email, 'phone' => (string) $customer->phone_e164,
+                'codigo' => $quote->code, 'habitacion' => $detail, 'categoria' => 'Evento',
+                'fecha' => $date, 'hora_entrada' => $starts->format('H:i'), 'fecha_hora' => $date.' a las '.$starts->format('H:i'),
+                'hora_salida' => $starts->copy()->addMinutes((int) $quote->event_minutes)->format('H:i'),
+                'duracion' => rtrim(rtrim(number_format($quote->event_minutes / 60, 1, ',', ''), '0'), ',').' h',
+                'personas' => '—', 'total' => $money($quote->total()), 'pagado' => $money($amount), 'saldo' => $money($quote->due()),
+                'monto' => $money($amount), 'medio_pago' => 'Mercado Pago',
+                // El botón "ver pase" lleva este token: en una cotización abre la cotización pagada.
+                'token' => $quote->token,
+            ]);
+            if (! $response->successful()) {
+                Log::warning('GHL: el webhook "confirmada" respondió '.$response->status().' para la cotización '.$quote->code);
+            }
+        } catch (Throwable $e) {
+            Log::warning('GHL: no se pudo avisar la cotización '.$quote->code, ['error' => $e->getMessage()]);
         }
     }
 
@@ -105,7 +142,7 @@ class GhlReservationNotifier
         $customer = $booking->customer;
         $parts = preg_split('/\s+/', trim((string) $customer->name), 2);
 
-        return [
+        $payload = [
             'first_name' => $parts[0] ?? '',
             'last_name' => $parts[1] ?? '',
             'email' => (string) $customer->email,
@@ -127,6 +164,26 @@ class GhlReservationNotifier
             'medio_pago' => $payment?->paymentMethod?->name ?? '',
             'token' => (string) $booking->pass_token,
         ];
+
+        // Grupo cotizado y pagado junto: el aviso habla de todos sus Playrooms y del total.
+        if ($payment && $booking->quote_id) {
+            $group = Booking::with(['room.category', 'addons', 'payments'])->where('quote_id', $booking->quote_id)
+                ->whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA', 'NO_SHOW'])->orderBy('id')->get();
+            if ($group->count() > 1) {
+                $sum = fn (callable $of) => $money((int) $group->sum($of));
+                $payload = [
+                    'habitacion' => $group->map(fn (Booking $b) => $b->room->name)->join(', ', ' y '),
+                    'categoria' => $group->map(fn (Booking $b) => $b->room->category->name)->unique()->join(', '),
+                    'personas' => (string) $group->sum('guests_count'),
+                    'total' => $sum(fn (Booking $b) => $b->price_final + $b->addonsTotal()),
+                    'pagado' => $sum(fn (Booking $b) => $b->paidAmount()),
+                    'saldo' => $sum(fn (Booking $b) => $b->balanceDue()),
+                    'monto' => $sum(fn (Booking $b) => $b->paidAmount()),
+                ] + $payload;
+            }
+        }
+
+        return $payload;
     }
 
     private function send(string $kind, ?string $url, Booking $booking, Payment $payment): void

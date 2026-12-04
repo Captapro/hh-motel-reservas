@@ -4,12 +4,15 @@ namespace App\Services\Payments;
 
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\Quote;
 use App\Models\Refund;
 use App\Services\Booking\PaymentService;
 use App\Services\Integrations\GhlReservationNotifier;
+use App\Services\Sales\CounterSaleService;
+use Illuminate\Support\Carbon;
 use App\Support\PaymentAlerts;
 use App\Support\Rut;
 use Illuminate\Support\Facades\DB;
@@ -111,6 +114,10 @@ class MercadoPagoPayments
         $externalId = 'MP-'.$mpId;
         $group = fn () => Payment::where('external_id', $externalId)->orWhere('external_id', 'like', $externalId.'-%');
 
+        if ($quote->load('bookings')->isEventOnly()) {
+            return $this->recordEvent($mp, $mpId, $status, $quote);
+        }
+
         if (in_array($status, ['refunded', 'charged_back'], true)) {
             $paid = $group()->where('status', 'aprobado')->get();
             $paid->each(fn (Payment $p) => $this->markRefunded($p, 'Devuelto desde Mercado Pago ('.$status.')'));
@@ -173,11 +180,68 @@ class MercadoPagoPayments
                 // Un solo aviso al cliente y una sola alerta, no una por Playroom.
                 if ($n === 1) {
                     $this->fillCustomerRut($booking, $mp);
+                    // Se envía al final, cuando ya están todas confirmadas.
                     DB::afterCommit(fn () => app(GhlReservationNotifier::class)->paymentRegistered($booking->fresh(), $payment, $statusBefore));
                     PaymentAlerts::record($payment->id, $booking->code, $amount, $review);
                 }
                 AuditLog::record(null, 'pago.mercadopago', 'Payment', $payment->id, null, $payment->only(['booking_id', 'amount', 'external_id']) + ['cotizacion' => $quote->code, 'revisar' => $review]);
             }
+
+            return $review ? 'registrado_revisar' : 'registrado';
+        });
+    }
+
+    /**
+     * Cotización de evento o espacio (sin Playrooms): el cobro en línea queda
+     * como venta suelta, así aparece en caja, ventas y panel del contador.
+     */
+    private function recordEvent(array $mp, string $mpId, string $status, Quote $quote): string
+    {
+        return DB::transaction(function () use ($mp, $mpId, $status, $quote) {
+            $quote = Quote::with('bookings', 'customer')->whereKey($quote->id)->lockForUpdate()->firstOrFail();
+
+            if (in_array($status, ['refunded', 'charged_back'], true)) {
+                $sale = $quote->counterSale;
+                if (! $sale || $sale->isVoided()) {
+                    return 'ignorado';
+                }
+                app(CounterSaleService::class)->void($sale, 'Devuelto desde Mercado Pago ('.$status.')', null);
+
+                return 'devuelto';
+            }
+            if ($status !== 'approved') {
+                return 'ignorado';
+            }
+            if ($quote->counter_sale_id) {
+                return 'ya_registrado';
+            }
+            $amount = (int) round((float) ($mp['transaction_amount'] ?? 0));
+            $method = PaymentMethod::firstOrCreate(
+                ['code' => 'mercado_pago'],
+                ['name' => 'Mercado Pago', 'requires_external_id' => true, 'is_active' => true],
+            );
+            $hash = md5('MP-'.$mpId);
+            $sale = CounterSale::create([
+                'request_token' => substr($hash, 0, 8).'-'.substr($hash, 8, 4).'-'.substr($hash, 12, 4).'-'.substr($hash, 16, 4).'-'.substr($hash, 20),
+                'status' => CounterSale::VIGENTE,
+                'buyer_name' => mb_substr($quote->customer->name, 0, 120),
+                'notes' => 'Cotización '.$quote->code.' · Mercado Pago '.$mpId,
+                'total' => $quote->linesTotal(),
+                'amount' => $amount,
+                'payment_method_id' => $method->id,
+                'paid_at' => isset($mp['date_approved']) ? Carbon::parse($mp['date_approved'])->setTimezone(config('app.timezone')) : now(),
+            ]);
+            foreach ($quote->lines() as $line) {
+                $sale->items()->create([
+                    'description' => mb_substr($quote->code.' · '.($line['quantity'] > 1 ? $line['quantity'].' x ' : '').$line['description'], 0, 255),
+                    'quantity' => $line['quantity'], 'unit_price' => $line['unit_price'], 'amount' => $line['amount'],
+                ]);
+            }
+            $review = $quote->annulled_at !== null || $quote->expires_at->isPast() || $amount !== $quote->linesTotal();
+            $quote->update(['counter_sale_id' => $sale->id]);
+            PaymentAlerts::record(-$sale->id, $quote->code, $amount, $review);
+            AuditLog::record(null, 'pago.mercadopago', 'Quote', $quote->id, null, ['cotizacion' => $quote->code, 'monto' => $amount, 'venta_suelta' => $sale->id, 'revisar' => $review]);
+            DB::afterCommit(fn () => app(GhlReservationNotifier::class)->eventPaid($quote->fresh(['customer', 'bookings']), $amount));
 
             return $review ? 'registrado_revisar' : 'registrado';
         });

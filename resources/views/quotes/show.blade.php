@@ -2,9 +2,10 @@
     $money = fn ($n) => '$'.number_format((int) $n, 0, ',', '.');
     $tz = 'America/Santiago';
     $first = $quote->bookings->first();
-    $starts = $first?->starts_at->copy()->timezone($tz)->locale('es');
-    $ends = $first?->ends_at->copy()->timezone($tz);
-    $minutes = $first ? (int) $first->starts_at->diffInMinutes($first->ends_at) : 0;
+    $starts = $quote->startsAt()?->copy()->timezone($tz)->locale('es');
+    $minutes = $first ? (int) $first->starts_at->diffInMinutes($first->ends_at) : (int) $quote->event_minutes;
+    $ends = $first ? $first->ends_at->copy()->timezone($tz) : $starts?->copy()->addMinutes($minutes);
+    $lines = $quote->lines();
     $hours = $minutes % 60 === 0 ? intdiv($minutes, 60).' h' : intdiv($minutes, 60).' h '.($minutes % 60).' min';
     $guests = (int) $quote->bookings->sum('guests_count');
     $steps = array_filter(array_map('trim', explode("\n", (string) $quote->instructions)));
@@ -75,7 +76,7 @@
     @elseif ($state === 'anulada')
         <div class="flag warn">Esta cotización fue anulada. Escríbenos si quieres una nueva.</div>
     @elseif ($state === 'vencida')
-        <div class="flag warn">Esta cotización venció y los Playrooms se liberaron. Escríbenos para una nueva.</div>
+        <div class="flag warn">Esta cotización venció. Escríbenos para una nueva.</div>
     @elseif ($returned === 'fallo')
         <div class="flag warn">El pago no se completó. Puedes intentarlo de nuevo.</div>
     @elseif ($returned)
@@ -95,7 +96,7 @@
                 <p class="main">{{ ucfirst($starts->translatedFormat('l j \d\e F')) }}</p>
                 <p class="muted">{{ $starts->format('H:i') }} a {{ $ends->format('H:i') }} ({{ $hours }})</p>
             @endif
-            <p class="muted">{{ $quote->bookings->count() }} Playroom(s) · {{ $guests }} personas</p>
+            @if ($quote->bookings->isNotEmpty())<p class="muted">{{ $quote->bookings->count() }} Playroom(s) · {{ $guests }} personas</p>@endif
         </div>
     </section>
 
@@ -112,6 +113,8 @@
                 $features = collect($category?->features ?? [])
                     ->merge($room?->furniture->where('pivot.condition', 'operativo')->pluck('name') ?? [])->unique()->values();
                 $addons = (int) $b->addonsTotal();
+                // Las líneas libres se cobran en la primera reserva, pero se muestran aparte.
+                $ownAddons = $loop->first ? $addons - $quote->linesTotal() : $addons;
             @endphp
             <div class="item {{ $photo ? '' : 'nophoto' }}">
                 @if ($photo)
@@ -123,23 +126,37 @@
                     @if ($features->isNotEmpty())<div class="muted">{{ $features->implode(' · ') }}</div>@endif
                     @if ($extra > 0 && $b->extra_guests_fee > 0)<div class="muted">Incluye {{ $extra }} adicional(es): {{ $money($b->extra_guests_fee) }}</div>@endif
                     @if ($b->discount_amount > 0)<div class="muted">Descuento: −{{ $money($b->discount_amount) }}</div>@endif
-                    @if ($addons > 0)<div class="muted">Consumos y extras: {{ $money($addons) }}</div>@endif
+                    @if ($ownAddons > 0)<div class="muted">Consumos y extras: {{ $money($ownAddons) }}</div>@endif
                 </div>
-                <div class="amount">{{ $money($b->price_final + $addons) }}</div>
+                <div class="amount">{{ $money($b->price_final + $ownAddons) }}</div>
+            </div>
+        @endforeach
+        @foreach ($lines as $line)
+            <div class="item nophoto">
+                <div><b>{{ $line['description'] }}</b>@if ($line['quantity'] > 1)<div class="muted">{{ $line['quantity'] }} × {{ $money($line['unit_price']) }}</div>@endif</div>
+                <div class="amount">{{ $money($line['amount']) }}</div>
             </div>
         @endforeach
         <div class="total"><span>Total</span><span>{{ $money($quote->total()) }}</span></div>
-        <div class="muted">Valores en pesos chilenos. Fotos referenciales.</div>
+        <div class="muted">Valores en pesos chilenos.@if ($quote->bookings->isNotEmpty()) Fotos referenciales.@endif</div>
         @if ($state === 'pendiente' && $quote->due() < $quote->total())
             <div class="muted">Ya pagado: {{ $money($quote->total() - $quote->due()) }} · Por pagar: {{ $money($quote->due()) }}</div>
         @endif
         @if ($canPay)
             <a class="pay" href="{{ route('quotes.pay', $quote->token) }}">Pagar {{ $money($quote->due()) }}</a>
-            <p class="muted" style="text-align:center; margin:8px 0 0;">Válida y con los Playrooms guardados hasta el {{ $quote->expires_at->copy()->timezone($tz)->format('d/m \a \l\a\s H:i') }}. Pago por el total con Mercado Pago.</p>
+            <p class="muted" style="text-align:center; margin:8px 0 0;">{{ $quote->bookings->isNotEmpty() ? 'Válida y con los Playrooms guardados hasta el' : 'Válida hasta el' }} {{ $quote->expires_at->copy()->timezone($tz)->format('d/m \a \l\a\s H:i') }}. Pago por el total con Mercado Pago.</p>
         @elseif ($state === 'pendiente')
             <p class="flag warn">El pago en línea no está disponible en este momento. Escríbenos para pagar.</p>
         @endif
     </section>
+
+    @if ($state === 'pagada' && $quote->bookings->isNotEmpty())
+        <section class="block">
+            <h2>Tus pases</h2>
+            <p class="muted" style="margin-top:0;">Muestren estos pases en recepción.</p>
+            <a class="pay" href="{{ route('bookings.pass.preview', $quote->bookings->first()->pass_token) }}" target="_blank" rel="noopener">{{ $quote->bookings->count() === 1 ? 'Ver el pase en PDF' : 'Ver los '.$quote->bookings->count().' pases en PDF' }}</a>
+        </section>
+    @endif
 
     @if ($steps)
         <section class="block">

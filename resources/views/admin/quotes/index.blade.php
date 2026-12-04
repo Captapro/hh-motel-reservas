@@ -67,17 +67,18 @@
     @if ($problem)
         <p style="color:#e88a9a;">{{ $problem }}</p>
     @elseif ($searched && $options->isEmpty())
-        <p style="color:#e88a9a;">No hay Playrooms libres en ese horario.</p>
+        <p style="color:#e88a9a;">No hay Playrooms libres en ese horario. Puedes cotizar un evento o servicio.</p>
     @endif
 </div>
 
-@if ($options->isNotEmpty())
+@if ($canBuild)
 <form method="POST" action="{{ route('admin.quotes.store') }}" id="quote-form">
     @csrf
     <input type="hidden" name="date" value="{{ $search['date'] }}">
     <input type="hidden" name="time" value="{{ $search['time'] }}">
     <input type="hidden" name="duration" value="{{ $search['duration'] }}">
     @if ($draft)<input type="hidden" name="draft_id" value="{{ $draft->id }}">@endif
+    @if ($options->isNotEmpty())
     <div class="card">
         <h2>2. Playrooms y personas</h2>
         <table class="tbl-compact">
@@ -95,8 +96,26 @@
                 </tr>
             @endforeach
         </table>
-        <p style="text-align:right; font-size:17px; font-weight:700;">Total: <span id="quote-total">$0</span></p>
         <p class="sub" style="text-align:right;">Si hay una oferta vigente se descuenta al crear la cotización.</p>
+    </div>
+    @endif
+    <div class="card">
+        <h2>Eventos, espacios y servicios</h2>
+        <p class="sub">Con tu propio valor: arriendo de un piso o sector, evento, producción, decoración… Pueden ir junto a Playrooms o solos.</p>
+        <table class="tbl-compact">
+            <tr><th>Qué se cobra</th><th>Cantidad</th><th>Valor unitario</th><th style="text-align:right;">Subtotal</th></tr>
+            @php $rows = array_values($val('items', [])); @endphp
+            @for ($i = 0; $i < max(4, count($rows) + 1); $i++)
+                <tr data-item>
+                    <td><input name="items[{{ $i }}][description]" maxlength="150" value="{{ $rows[$i]['description'] ?? '' }}" placeholder="{{ $i === 0 ? 'Ej.: Arriendo 3er piso Sur para evento' : '' }}" aria-label="Descripción {{ $i + 1 }}"></td>
+                    <td><input type="number" name="items[{{ $i }}][quantity]" min="1" max="500" value="{{ $rows[$i]['quantity'] ?? 1 }}" style="width:80px;" aria-label="Cantidad {{ $i + 1 }}"></td>
+                    <td><input type="number" name="items[{{ $i }}][unit_price]" min="0" step="1" value="{{ $rows[$i]['unit_price'] ?? '' }}" style="width:140px;" placeholder="$" aria-label="Valor {{ $i + 1 }}"></td>
+                    <td style="text-align:right;" data-sub>—</td>
+                </tr>
+            @endfor
+        </table>
+        <p style="text-align:right; font-size:17px; font-weight:700;">Total: <span id="quote-total">$0</span></p>
+        <p class="sub">Un evento sin Playrooms no bloquea habitaciones en el calendario: si usa un sector, bloquéalas aparte.</p>
     </div>
     <div class="card">
         <h2>3. Cliente</h2>
@@ -109,7 +128,7 @@
             <div><label for="c-email">Correo (opcional)</label><input id="c-email" type="email" name="email" value="{{ $val('email') }}"></div>
         </div>
         <p class="sub">Si el teléfono ya es de un cliente, se completan sus datos; lo que cambies actualiza su ficha.</p>
-        <label for="c-hold">Guardar los Playrooms por</label>
+        <label for="c-hold">La cotización vale por</label>
         <select id="c-hold" name="hold_hours" style="max-width:220px;">
             @foreach ($holdHours as $h)
                 <option value="{{ $h }}" @selected((int) $val('hold_hours', 24) === $h)>{{ $h }} horas</option>
@@ -121,7 +140,7 @@
         <label for="c-instructions">Indicaciones (una por línea; puedes cambiarlas)</label>
         <textarea id="c-instructions" name="instructions" rows="5" maxlength="1500">{{ $val('instructions', \App\Models\Quote::DEFAULT_INSTRUCTIONS) }}</textarea>
         <p>
-            <button type="submit" class="btn">Crear cotización y guardar Playrooms</button>
+            <button type="submit" class="btn">Crear cotización</button>
             <button type="submit" class="btn secondary" name="action" value="draft" formnovalidate>Guardar borrador</button>
         </p>
     </div>
@@ -138,6 +157,12 @@
                 const sub = Number(row.dataset.price) + Math.max(0, guests - Number(row.dataset.base)) * Number(row.dataset.extra);
                 row.querySelector('[data-sub]').textContent = on ? money(sub) : '—';
                 if (on) total += sub;
+            }
+            for (const row of document.querySelectorAll('[data-item]')) {
+                const [description, quantity, price] = row.querySelectorAll('input');
+                const sub = description.value.trim() ? (Number(quantity.value) || 1) * (Number(price.value) || 0) : 0;
+                row.querySelector('[data-sub]').textContent = sub ? money(sub) : '—';
+                total += sub;
             }
             document.getElementById('quote-total').textContent = money(total);
         }
@@ -192,8 +217,9 @@
                         </form>
                     </details>
                 </td>
-                <td>{{ $first?->starts_at->timezone('America/Santiago')->format('d/m H:i') }}</td>
-                <td>@foreach ($q->bookings as $b)<a class="link" href="{{ route('reservations.show', $b->code) }}">{{ $b->room?->name }}</a>@if (! $loop->last), @endif @endforeach</td>
+                <td>{{ $q->startsAt()?->timezone('America/Santiago')->format('d/m H:i') }}</td>
+                <td>@foreach ($q->bookings as $b)<a class="link" href="{{ route('reservations.show', $b->code) }}">{{ $b->room?->name }}</a>@if (! $loop->last), @endif @endforeach
+                    @foreach ($q->lines() as $line)<div class="sub">{{ $line['description'] }}</div>@endforeach</td>
                 <td>{{ $money($q->total()) }}</td>
                 <td>
                     @if ($state === 'pagada') <span class="pill" style="background:#1d3b2a; color:#6fd39a;">PAGADA</span>

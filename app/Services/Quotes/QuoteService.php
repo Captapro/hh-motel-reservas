@@ -11,13 +11,14 @@ use App\Models\Quote;
 use App\Models\Room;
 use App\Services\Booking\AvailabilityChecker;
 use App\Services\Booking\BookingService;
+use App\Services\Booking\ConsumptionService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class QuoteService
 {
-    public function __construct(private BookingService $bookings, private AvailabilityChecker $availability) {}
+    public function __construct(private BookingService $bookings, private AvailabilityChecker $availability, private ConsumptionService $consumption) {}
 
     /** ¿Se puede ofrecer este Playroom para ese horario? */
     public function isFree(Room $room, Carbon $startsAt, int $durationMinutes): bool
@@ -42,7 +43,7 @@ class QuoteService
      *
      * @param  array<int, int>  $guestsByRoom  id del Playroom => personas
      */
-    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null): Quote
+    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null, array $items = []): Quote
     {
         Booking::releaseExpired();
         $rooms = Room::with('category')->whereIn('id', array_keys($guestsByRoom))->get()->sortBy('name');
@@ -53,12 +54,13 @@ class QuoteService
             }
         }
 
-        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions) {
+        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions, $items) {
             // La retención nunca pasa de la hora de llegada.
             $expiresAt = now()->addHours($holdHours)->min($startsAt->copy());
             $quote = Quote::create([
                 'token' => Str::random(40), 'customer_id' => $customer->id, 'created_by' => $userId,
                 'notes' => $notes, 'instructions' => $instructions, 'expires_at' => $expiresAt,
+                'items' => $items ?: null, 'event_at' => $startsAt, 'event_minutes' => $durationMinutes,
             ]);
             $quote->update(['code' => 'COT-'.str_pad((string) $quote->id, 4, '0', STR_PAD_LEFT)]);
 
@@ -78,6 +80,15 @@ class QuoteService
                 ]);
                 $booking->forceFill(['quote_id' => $quote->id, 'expires_at' => $expiresAt])->save();
             }
+            // Con Playrooms, cada línea libre se cobra como consumo de la primera reserva
+            // (así suma sola en caja, ventas y cruce con Mercado Pago).
+            if ($items && $rooms->isNotEmpty()) {
+                $first = Booking::where('quote_id', $quote->id)->orderBy('id')->firstOrFail();
+                foreach ($items as $item) {
+                    $label = ($item['quantity'] > 1 ? $item['quantity'].' x ' : '').$item['description'];
+                    $this->consumption->addCustom($first->fresh(), $label, $item['quantity'] * $item['unit_price'], $userId);
+                }
+            }
             AuditLog::record($userId, 'cotizacion.crear', 'Quote', $quote->id, null,
                 ['code' => $quote->code, 'playrooms' => $rooms->pluck('name')->values()->all()]);
 
@@ -90,7 +101,7 @@ class QuoteService
     {
         return DB::transaction(function () use ($quote, $userId) {
             $bookings = Booking::where('quote_id', $quote->id)->lockForUpdate()->get();
-            if ($quote->annulled_at || $bookings->contains(fn (Booking $b) => $b->paidAmount() > 0)) {
+            if ($quote->annulled_at || $quote->counter_sale_id || $bookings->contains(fn (Booking $b) => $b->paidAmount() > 0)) {
                 return false;
             }
             foreach ($bookings->whereIn('booking_status', ['PENDIENTE_PAGO', 'CONFIRMADA']) as $booking) {

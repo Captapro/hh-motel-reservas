@@ -26,6 +26,7 @@ use App\Services\Marketing\Attribution;
 use App\Services\Payments\MercadoPagoClient;
 use App\Services\Payments\MercadoPagoPayments;
 use App\Services\Pricing\CatalogPriceQuote;
+use App\Models\Quote;
 use App\Services\Pricing\RateRuleResolver;
 use App\Services\Pricing\ShortStayPricer;
 use App\Support\CouponCode;
@@ -330,10 +331,14 @@ class PublicBookingController extends Controller
         }
     }
 
-    public function booked(Request $request, string $token): View
+    public function booked(Request $request, string $token): View|RedirectResponse
     {
         Booking::releaseExpired();
         $booking = Booking::with(['room.category', 'addons'])->where('pass_token', $token)->firstOrFail();
+        // Las reservas de un grupo se ven juntas, en su cotización.
+        if ($booking->quote_id) {
+            return redirect()->route('quotes.show', Quote::whereKey($booking->quote_id)->value('token'));
+        }
 
         // Al volver de Mercado Pago no se espera el aviso: se consulta el pago
         // directo a su API y se registra (idempotente) si es de esta reserva.

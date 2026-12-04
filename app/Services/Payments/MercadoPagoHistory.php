@@ -138,7 +138,9 @@ class MercadoPagoHistory
             $booking = $quote ? $quote->bookings->first() : ($code !== '' ? $bookings->get($code) : null);
             // Código de reserva del sistema aunque la reserva ya no exista (p. ej. una de prueba borrada).
             $isBookingCode = (bool) preg_match('/^HH-\d{8}-\d+$/', $code);
-            $inSystem = $localByMp->has($id);
+            // Una cotización de evento no tiene reservas: su registro es la venta suelta.
+            $event = $quote && $quote->bookings->isEmpty();
+            $inSystem = $localByMp->has($id) || ($event && $quote->counter_sale_id);
 
             return [
                 'id' => $id,
@@ -151,11 +153,11 @@ class MercadoPagoHistory
                 'net' => (int) round((float) ($mp['transaction_details']['net_received_amount'] ?? ($gross - $fee))) - $refunded,
                 'type' => self::TYPE[$mp['payment_type_id'] ?? ''] ?? (string) ($mp['payment_type_id'] ?? '—'),
                 // La máquina también manda una referencia ("Venta presencial"): solo es reserva online si el código es de una reserva.
-                'channel' => $booking || $isBookingCode ? 'Reserva online' : ($isPoint ? 'Máquina (Point)' : (! empty($mp['pos_id']) ? 'QR' : 'Otro')),
+                'channel' => $booking || $isBookingCode || $event ? 'Reserva online' : ($isPoint ? 'Máquina (Point)' : (! empty($mp['pos_id']) ? 'QR' : 'Otro')),
                 'point' => $isPoint,
                 'code' => $code,
                 'booking' => $booking,
-                'rooms' => $quote ? $quote->bookings->map(fn ($b) => $b->room?->name)->filter()->implode(' + ') : $booking?->room?->name,
+                'rooms' => $quote ? $quote->bookings->map(fn ($b) => $b->room?->name)->filter()->implode(' + ') ?: 'Evento '.$quote->code : $booking?->room?->name,
                 'in_system' => $inSystem,
                 'auth' => (string) ($mp['authorization_code'] ?? ''),
                 'voucher' => null,
@@ -163,7 +165,7 @@ class MercadoPagoHistory
                 'counter_sale' => null,
                 'deleted_booking' => $isBookingCode && ! $booking,
                 // Pago aprobado de una reserva que el sistema no tiene: hay que revisarlo.
-                'missing' => $status === 'approved' && $booking && ! $inSystem,
+                'missing' => $status === 'approved' && ($booking || $event) && ! $inSystem,
             ];
         })->sortByDesc('at')->values();
         return [$rows, $local];

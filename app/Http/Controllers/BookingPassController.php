@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\Quote;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Endroid\QrCode\Builder\Builder;
 use Endroid\QrCode\Writer\PngWriter;
@@ -12,25 +13,38 @@ class BookingPassController extends Controller
 {
     private function pdf(string $token)
     {
-        $booking = Booking::with(['room.category', 'customer', 'payments', 'addons'])->where('pass_token', $token)->firstOrFail();
+        $booking = Booking::with(['room.category', 'customer', 'payments', 'addons'])->where('pass_token', $token)->first();
+        // El aviso de un evento manda el token de la cotización: no hay pase, se abre la cotización.
+        if (! $booking) {
+            $quote = Quote::where('token', $token)->firstOrFail();
+            abort(redirect()->route('quotes.show', $quote->token));
+        }
+        // Grupo cotizado: un solo PDF con el pase de cada Playroom.
+        $group = $booking->quote_id
+            ? Booking::with(['room.category', 'customer', 'payments', 'addons'])->where('quote_id', $booking->quote_id)
+                ->whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA', 'NO_SHOW'])->orderBy('id')->get()
+            : collect();
+        $bookings = $group->contains('id', $booking->id) ? $group : collect([$booking]);
 
         // Antes esto era un "▣ ▦ ▣" decorativo, no un QR de verdad -- ahora
         // codifica la ficha interna de la reserva, para que recepción la
         // escanee con /reservas/escanear y la identifique al toque, sin
         // buscarla a mano.
-        $qr = (new Builder(
-            writer: new PngWriter,
-            data: route('bookings.validate', $booking->code),
-            size: 220,
-            margin: 0,
-        ))->build();
+        $passes = $bookings->map(fn (Booking $b) => [
+            'booking' => $b,
+            'paid' => $b->paidAmount(),
+            'balance' => $b->balanceDue(),
+            'qrDataUri' => (new Builder(
+                writer: new PngWriter,
+                data: route('bookings.validate', $b->code),
+                size: 220,
+                margin: 0,
+            ))->build()->getDataUri(),
+        ]);
 
         return Pdf::loadView('reservations.pass-pdf', [
-            'booking' => $booking,
-            'paid' => $booking->paidAmount(),
-            'balance' => $booking->balanceDue(),
+            'passes' => $passes,
             'logo' => public_path('images/hh-logo-wide.png'),
-            'qrDataUri' => $qr->getDataUri(),
         ])->setPaper([0, 0, 396, 720], 'portrait');
     }
 

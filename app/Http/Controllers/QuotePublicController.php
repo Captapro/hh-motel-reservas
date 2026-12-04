@@ -43,7 +43,7 @@ class QuotePublicController extends Controller
     public function pay(string $token, MercadoPagoClient $mp): RedirectResponse
     {
         Booking::releaseExpired();
-        $quote = Quote::with('customer', 'bookings.addons', 'bookings.payments')->where('token', $token)->firstOrFail();
+        $quote = Quote::with('customer', 'bookings.addons', 'bookings.payments', 'counterSale')->where('token', $token)->firstOrFail();
         $back = redirect()->route('quotes.show', $quote->token);
 
         if (! $mp->enabled() || $quote->state() !== 'pendiente') {
