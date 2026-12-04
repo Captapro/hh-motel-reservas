@@ -3,6 +3,7 @@
 namespace App\Services\Payments;
 
 use App\Models\Booking;
+use App\Models\Quote;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -58,6 +59,44 @@ class MercadoPagoClient
         if ($booking->expires_at && $booking->expires_at->isFuture()) {
             $payload['expires'] = true;
             $payload['expiration_date_to'] = $booking->expires_at->copy()->setTimezone('America/Santiago')->format('Y-m-d\TH:i:s.vP');
+        }
+
+        $response = $this->http()->post(self::BASE.'/checkout/preferences', $payload);
+        if (! $response->successful() || ! $response->json('init_point')) {
+            throw new RuntimeException('Mercado Pago no abrió el cobro (HTTP '.$response->status().').');
+        }
+
+        return (string) $response->json('init_point');
+    }
+
+    /** Un solo cobro por todas las reservas de una cotización; la referencia es el código COT-. */
+    public function quoteCheckoutUrl(Quote $quote, int $amount): string
+    {
+        $back = fn (string $result) => route('quotes.show', ['token' => $quote->token, 'mp' => $result]);
+        $payload = [
+            'items' => [[
+                'id' => $quote->code,
+                'title' => 'Cotización HH Motel '.$quote->code,
+                'description' => $quote->bookings->count().' Playroom(s)',
+                'quantity' => 1,
+                'currency_id' => 'CLP',
+                'unit_price' => $amount,
+            ]],
+            'external_reference' => $quote->code,
+            'statement_descriptor' => 'HH MOTEL',
+            'binary_mode' => true,
+            'back_urls' => ['success' => $back('ok'), 'pending' => $back('pendiente'), 'failure' => $back('fallo')],
+        ];
+        if (str_starts_with(url('/'), 'https://')) {
+            $payload['auto_return'] = 'approved';
+            $payload['notification_url'] = route('webhooks.mercadopago');
+        }
+        if ($quote->customer?->email) {
+            $payload['payer'] = ['email' => $quote->customer->email];
+        }
+        if ($quote->expires_at->isFuture()) {
+            $payload['expires'] = true;
+            $payload['expiration_date_to'] = $quote->expires_at->copy()->setTimezone('America/Santiago')->format('Y-m-d\TH:i:s.vP');
         }
 
         $response = $this->http()->post(self::BASE.'/checkout/preferences', $payload);

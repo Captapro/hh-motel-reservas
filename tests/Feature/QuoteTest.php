@@ -1,0 +1,186 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Booking;
+use App\Models\CounterSale;
+use App\Models\Payment;
+use App\Models\Quote;
+use App\Models\RateRule;
+use App\Models\RateRulePrice;
+use App\Models\RateRuleWindow;
+use App\Models\Room;
+use App\Models\RoomCategory;
+use App\Models\User;
+use App\Services\Payments\MercadoPagoPayments;
+use App\Services\Payments\MercadoPagoReconciler;
+use Carbon\Carbon;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * Cotización de grupo: retiene varios Playrooms, se paga por el total con un
+ * link y el cobro se reparte en un pago por reserva.
+ */
+class QuoteTest extends TestCase
+{
+    /** @var array<int, Room> */
+    private array $rooms = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(Carbon::parse('2026-10-01 12:00'));
+        $this->assertSame('sqlite', DB::connection()->getDriverName());
+        // Todo el esquema real; las pocas migraciones propias de Postgres (restricciones) se saltan en sqlite.
+        foreach (glob(database_path('migrations/*.php')) as $file) {
+            try {
+                (require $file)->up();
+            } catch (QueryException) {
+            }
+        }
+
+        $category = RoomCategory::create(['name' => 'GO', 'display_order' => 1, 'base_capacity' => 2, 'max_capacity' => 4]);
+        foreach (['101', '102', '103'] as $number) {
+            $this->rooms[] = Room::create(['room_category_id' => $category->id, 'name' => 'GO '.$number, 'operational_status' => 'activa']);
+        }
+        $rule = RateRule::create(['name' => 'HH', 'is_active' => true, 'extra_person_price' => 5000]);
+        foreach (range(0, 6) as $weekday) {
+            RateRuleWindow::create(['rate_rule_id' => $rule->id, 'weekday' => $weekday, 'start_time' => '10:00:00', 'end_time' => '03:00:00', 'wraps_midnight' => true]);
+        }
+        RateRulePrice::create(['rate_rule_id' => $rule->id, 'room_category_id' => $category->id, 'duration_minutes' => 180, 'price' => 20000]);
+
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+    }
+
+    protected function tearDown(): void
+    {
+        // El modelo recuerda si la tabla existe: sin esto contagia a las pruebas siguientes.
+        CounterSale::forgetTableCheck();
+        parent::tearDown();
+    }
+
+    private function createQuote(array $extra = []): Quote
+    {
+        [$a, $b, $c] = array_column(array_map(fn (Room $r) => ['id' => $r->id], $this->rooms), 'id');
+        $this->post(route('admin.quotes.store'), $extra + [
+            'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180,
+            'name' => 'Grupo Prueba', 'phone' => '911112222', 'hold_hours' => 24,
+            'rooms' => [$a, $b, $c], 'guests' => [$a => 2, $b => 3, $c => 4],
+        ])->assertSessionHasNoErrors();
+
+        return Quote::with('bookings', 'customer')->latest('id')->firstOrFail();
+    }
+
+    private function approved(Quote $quote, int $amount, int $id = 900): array
+    {
+        return ['id' => $id, 'status' => 'approved', 'transaction_amount' => $amount, 'external_reference' => $quote->code,
+            'date_approved' => now()->toIso8601String(), 'payment_type_id' => 'credit_card'];
+    }
+
+    public function test_it_holds_every_playroom_and_adds_the_extra_people(): void
+    {
+        $quote = $this->createQuote();
+
+        $this->assertSame('COT-0001', $quote->code);
+        $this->assertSame([20000, 25000, 30000], $quote->bookings->pluck('price_final')->all());
+        $this->assertSame(75000, $quote->total());
+        $this->assertSame(['PENDIENTE_PAGO'], $quote->bookings->pluck('booking_status')->unique()->all());
+        $this->assertEquals(now()->addHours(24)->timestamp, $quote->expires_at->timestamp);
+
+        $this->get(route('admin.quotes.index'))->assertOk()->assertSee('COT-0001')->assertSee('Copiar link');
+        $this->get(route('admin.quotes.index', ['date' => '2026-10-06', 'time' => '20:00', 'duration' => 180]))
+            ->assertOk()->assertSee('GO 101')->assertSee('Crear cotización');
+
+        auth()->logout();
+        $this->get(route('quotes.show', $quote->token))->assertOk()->assertSee('$75.000')->assertSee('Playroom GO 103');
+    }
+
+    public function test_if_one_playroom_is_taken_nothing_is_held(): void
+    {
+        $this->createQuote(['rooms' => [$this->rooms[2]->id]]);
+
+        $ids = array_map(fn (Room $r) => $r->id, $this->rooms);
+        $this->post(route('admin.quotes.store'), [
+            'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180, 'name' => 'Otro', 'phone' => '933334444',
+            'hold_hours' => 24, 'rooms' => $ids, 'guests' => array_fill_keys($ids, 2),
+        ])->assertSessionHasErrors('rooms');
+
+        $this->assertSame(1, Quote::count());
+        $this->assertSame(1, Booking::count());
+    }
+
+    public function test_one_payment_is_split_between_the_bookings_only_once(): void
+    {
+        $quote = $this->createQuote();
+        $payments = app(MercadoPagoPayments::class);
+
+        $this->assertSame('registrado', $payments->record($this->approved($quote, 75000)));
+        $this->assertSame('ya_registrado', $payments->record($this->approved($quote, 75000)));
+
+        $this->assertSame([20000, 25000, 30000], Payment::orderBy('id')->pluck('amount')->all());
+        $this->assertSame(['MP-900', 'MP-900-G2', 'MP-900-G3'], Payment::orderBy('id')->pluck('external_id')->all());
+        $this->assertSame(['CONFIRMADA'], Booking::pluck('booking_status')->unique()->all());
+        $this->assertSame('pagada', $quote->fresh()->state());
+
+        $this->assertSame('devuelto', $payments->record(['status' => 'refunded'] + $this->approved($quote, 75000)));
+        $this->assertSame(0, Payment::where('status', 'aprobado')->count());
+    }
+
+    public function test_the_pay_link_charges_the_total_and_stops_when_it_expires(): void
+    {
+        config(['services.mercadopago.access_token' => 'TEST-token']);
+        $quote = $this->createQuote();
+        Http::fake(['api.mercadopago.com/checkout/preferences' => Http::response(['init_point' => 'https://mp.test/pagar'])]);
+
+        $this->get(route('quotes.pay', $quote->token))->assertRedirect('https://mp.test/pagar');
+        Http::assertSent(fn ($request) => $request['external_reference'] === $quote->code && $request['items'][0]['unit_price'] === 75000);
+
+        $this->travel(25)->hours();
+        Cache::flush();
+        Http::fake(['api.mercadopago.com/v1/payments/search*' => Http::response(['results' => []])]);
+        app(MercadoPagoReconciler::class)->checkExpiring();
+        Booking::releaseExpired();
+
+        $this->assertSame(['EXPIRADA'], Booking::pluck('booking_status')->unique()->all());
+        $this->get(route('quotes.pay', $quote->token))->assertRedirect(route('quotes.show', $quote->token));
+    }
+
+    public function test_the_mercado_pago_page_counts_the_group_charge_as_an_online_booking(): void
+    {
+        config(['services.mercadopago.access_token' => 'TEST-token']);
+        $quote = $this->createQuote();
+        $charge = $this->approved($quote, 75000);
+        app(MercadoPagoPayments::class)->record($charge);
+        Http::fake(['api.mercadopago.com/*' => Http::response(['results' => [$charge]])]);
+        Cache::flush();
+
+        $data = $this->get(route('admin.mercadopago.index', ['mes' => '2026-10']))->assertOk()->viewData('data');
+
+        $this->assertSame('Reserva online', $data['rows'][0]['channel']);
+        $this->assertTrue($data['rows'][0]['in_system']);
+        $this->assertSame(75000, $data['totals']['gross']);
+        $this->assertCount(0, $data['missing_in_mp']);
+    }
+
+    public function test_annulling_frees_the_playrooms_but_not_after_paying(): void
+    {
+        $quote = $this->createQuote();
+        $this->delete(route('admin.quotes.destroy', $quote))->assertSessionHasNoErrors();
+        $this->assertSame(['CANCELADA'], Booking::pluck('booking_status')->unique()->all());
+        $this->assertSame('anulada', $quote->fresh()->state());
+
+        $paid = $this->createQuote();
+        app(MercadoPagoPayments::class)->record($this->approved($paid, 75000, 901));
+        $this->delete(route('admin.quotes.destroy', $paid))->assertSessionHasErrors('quote');
+    }
+
+    public function test_only_an_administrator_can_quote(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('admin.quotes.index'))->assertRedirect();
+        $this->assertSame(0, Quote::count());
+    }
+}

@@ -5,6 +5,7 @@ namespace App\Services\Payments;
 use App\Models\Booking;
 use App\Models\CounterSale;
 use App\Models\Payment;
+use App\Models\Quote;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -115,9 +116,13 @@ class MercadoPagoHistory
     {
         $codes = collect($raw)->pluck('external_reference')->filter()->unique();
         $bookings = Booking::with('room:id,name')->whereIn('code', $codes)->get(['id', 'code', 'room_id'])->keyBy('code');
+        // Un cobro de cotización trae el código COT-: se muestra con sus Playrooms.
+        $quoteCodes = $codes->filter(fn ($c) => str_starts_with((string) $c, 'COT-'));
+        $quotes = $quoteCodes->isEmpty() ? collect()
+            : Quote::with('bookings.room:id,name')->whereIn('code', $quoteCodes)->get()->keyBy('code');
         $local = Payment::where('external_id', 'like', 'MP-%')->get(['id', 'booking_id', 'external_id', 'amount', 'status', 'created_at']);
         $localByMp = $local->keyBy(fn (Payment $p) => explode('-', $p->external_id)[1] ?? '');
-        $rows = collect($raw)->map(function (array $mp) use ($tz, $bookings, $localByMp) {
+        $rows = collect($raw)->map(function (array $mp) use ($tz, $bookings, $localByMp, $quotes) {
             $id = (string) ($mp['id'] ?? '');
             $status = (string) ($mp['status'] ?? '');
             $code = (string) ($mp['external_reference'] ?? '');
@@ -129,7 +134,8 @@ class MercadoPagoHistory
             $amount = $gross - $refunded;
             $fee = (int) round(collect($mp['fee_details'] ?? [])->sum('amount'));
             $isPoint = str_contains(strtoupper((string) ($mp['point_of_interaction']['type'] ?? '')), 'POINT');
-            $booking = $code !== '' ? $bookings->get($code) : null;
+            $quote = $quotes->get($code);
+            $booking = $quote ? $quote->bookings->first() : ($code !== '' ? $bookings->get($code) : null);
             // Código de reserva del sistema aunque la reserva ya no exista (p. ej. una de prueba borrada).
             $isBookingCode = (bool) preg_match('/^HH-\d{8}-\d+$/', $code);
             $inSystem = $localByMp->has($id);
@@ -149,7 +155,7 @@ class MercadoPagoHistory
                 'point' => $isPoint,
                 'code' => $code,
                 'booking' => $booking,
-                'rooms' => $booking?->room?->name,
+                'rooms' => $quote ? $quote->bookings->map(fn ($b) => $b->room?->name)->filter()->implode(' + ') : $booking?->room?->name,
                 'in_system' => $inSystem,
                 'auth' => (string) ($mp['authorization_code'] ?? ''),
                 'voucher' => null,

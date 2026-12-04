@@ -3,6 +3,7 @@
 namespace App\Services\Payments;
 
 use App\Models\Booking;
+use App\Models\Quote;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -39,13 +40,16 @@ class MercadoPagoReconciler
             return;
         }
 
-        $due = Booking::where('booking_status', 'PENDIENTE_PAGO')->where('origin', 'catalogo')
+        // Catálogo y cotizaciones: los dos se pagan por link.
+        $due = Booking::where('booking_status', 'PENDIENTE_PAGO')
             ->whereNotNull('expires_at')->where('expires_at', '<=', now())
-            ->get(['id', 'code', 'expires_at']);
+            ->get()
+            ->filter(fn (Booking $b) => $b->origin === 'catalogo' || $b->quote_id);
 
         foreach ($due as $booking) {
             try {
-                foreach ($this->client->paymentsFor($booking->code) as $mp) {
+                $reference = $booking->quote_id ? Quote::whereKey($booking->quote_id)->value('code') : $booking->code;
+                foreach ($this->client->paymentsFor($reference) as $mp) {
                     $result = $this->payments->record($mp);
                     if (str_starts_with($result, 'registrado')) {
                         Log::info('Mercado Pago: pago encontrado al revisar antes de vencer', ['reserva' => $booking->code, 'pago' => $mp['id'] ?? null]);

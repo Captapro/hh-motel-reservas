@@ -30,6 +30,9 @@
     if (auth()->user()?->isAdministrador()) {
         $navigation[] = ['admin.mercadopago.index', 'admin.mercadopago.*', 'Mercado Pago', 'M2 6h20v12H2z M2 10h20 M6 15h4 M15 15h3'];
     }
+    if (auth()->user()?->isAdministrador()) {
+        $navigation[] = ['admin.quotes.index', 'admin.quotes.*', 'Cotizaciones', 'M5 3h10l4 4v14H5z M15 3v4h4 M9 12h6 M9 16h6'];
+    }
     // Vista previa del panel que ve el contador (solo administrador y soporte).
     if (auth()->user()?->isAdministrador()) {
         $navigation[] = ['contador.index', 'contador.*', 'Contador', 'M9 7h6 M9 11h6 M9 15h2 M5 3h14v18H5z'];

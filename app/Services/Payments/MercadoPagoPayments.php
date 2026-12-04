@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
+use App\Models\Quote;
 use App\Models\Refund;
 use App\Services\Booking\PaymentService;
 use App\Services\Integrations\GhlReservationNotifier;
@@ -27,6 +28,9 @@ class MercadoPagoPayments
         $mpId = (string) ($mp['id'] ?? '');
         $code = (string) ($mp['external_reference'] ?? '');
         $status = (string) ($mp['status'] ?? '');
+        if (str_starts_with($code, 'COT-')) {
+            return $this->recordQuote($mp, $mpId, $status, $code);
+        }
         $booking = $code !== '' ? Booking::where('code', $code)->first() : null;
 
         if ($mpId === '' || ! $booking) {
@@ -90,6 +94,92 @@ class MercadoPagoPayments
             AuditLog::record(null, 'pago.mercadopago', 'Payment', $payment->id, null, $payment->only(['booking_id', 'amount', 'external_id']) + ['revisar' => $wasClosed || $overpaid]);
 
             return $wasClosed || $overpaid ? 'registrado_revisar' : 'registrado';
+        });
+    }
+
+    /**
+     * Un cobro que paga una cotización: se reparte entre sus reservas, un pago
+     * por cada una ("MP-{id}" y "MP-{id}-G2", "-G3"…), para que caja, ventas y
+     * el cruce con Mercado Pago sigan sumando por reserva.
+     */
+    private function recordQuote(array $mp, string $mpId, string $status, string $code): string
+    {
+        $quote = Quote::where('code', $code)->first();
+        if ($mpId === '' || ! $quote) {
+            return 'ignorado';
+        }
+        $externalId = 'MP-'.$mpId;
+        $group = fn () => Payment::where('external_id', $externalId)->orWhere('external_id', 'like', $externalId.'-%');
+
+        if (in_array($status, ['refunded', 'charged_back'], true)) {
+            $paid = $group()->where('status', 'aprobado')->get();
+            $paid->each(fn (Payment $p) => $this->markRefunded($p, 'Devuelto desde Mercado Pago ('.$status.')'));
+
+            return $paid->isEmpty() ? 'ignorado' : 'devuelto';
+        }
+        if ($status !== 'approved') {
+            return 'ignorado';
+        }
+
+        return DB::transaction(function () use ($quote, $mp, $externalId, $group) {
+            $bookings = Booking::where('quote_id', $quote->id)->orderBy('id')->lockForUpdate()->get();
+            if ($group()->exists()) {
+                return 'ya_registrado';
+            }
+            if ($bookings->isEmpty()) {
+                return 'ignorado';
+            }
+            $amount = (int) round((float) ($mp['transaction_amount'] ?? 0));
+            $closed = fn (Booking $b) => in_array($b->booking_status, ['CANCELADA', 'EXPIRADA', 'NO_SHOW'], true);
+
+            // Cada reserva recibe lo que debe; si sobra (o están anuladas), el resto queda en la primera.
+            $shares = [];
+            $left = $amount;
+            foreach ($bookings->reject($closed) as $booking) {
+                $share = min($left, $booking->balanceDue());
+                if ($share > 0) {
+                    $shares[$booking->id] = $share;
+                    $left -= $share;
+                }
+            }
+            if ($left > 0) {
+                $first = array_key_first($shares) ?? $bookings->first()->id;
+                $shares[$first] = ($shares[$first] ?? 0) + $left;
+            }
+            $review = $left > 0 || $bookings->contains($closed);
+
+            $method = PaymentMethod::firstOrCreate(
+                ['code' => 'mercado_pago'],
+                ['name' => 'Mercado Pago', 'requires_external_id' => true, 'is_active' => true],
+            );
+
+            $n = 0;
+            foreach ($bookings->whereIn('id', array_keys($shares)) as $booking) {
+                $n++;
+                $payment = Payment::create([
+                    'booking_id' => $booking->id,
+                    'payment_method_id' => $method->id,
+                    'amount' => $shares[$booking->id],
+                    'status' => 'aprobado',
+                    'external_id' => $n === 1 ? $externalId : $externalId.'-G'.$n,
+                    'raw_payload' => ['id' => $mp['id'] ?? null, 'status' => $mp['status'] ?? null, 'payment_type_id' => $mp['payment_type_id'] ?? null, 'date_approved' => $mp['date_approved'] ?? null],
+                    'notes' => 'Pago en línea (Mercado Pago) · cotización '.$quote->code.' por $'.number_format($amount, 0, ',', '.'),
+                ]);
+                $statusBefore = (string) $booking->booking_status;
+                $this->payments->recalculateStatus($booking->fresh());
+                if ($review) {
+                    $booking->refresh()->update(['notes' => trim($booking->notes."\n".'⚠ Pago de la cotización '.$quote->code.' recibido con reservas anuladas, vencidas o por más que el saldo: revisa antes de confirmar o devolver.')]);
+                }
+                // Un solo aviso al cliente y una sola alerta, no una por Playroom.
+                if ($n === 1) {
+                    $this->fillCustomerRut($booking, $mp);
+                    DB::afterCommit(fn () => app(GhlReservationNotifier::class)->paymentRegistered($booking->fresh(), $payment, $statusBefore));
+                    PaymentAlerts::record($payment->id, $booking->code, $amount, $review);
+                }
+                AuditLog::record(null, 'pago.mercadopago', 'Payment', $payment->id, null, $payment->only(['booking_id', 'amount', 'external_id']) + ['cotizacion' => $quote->code, 'revisar' => $review]);
+            }
+
+            return $review ? 'registrado_revisar' : 'registrado';
         });
     }
 

@@ -40,7 +40,8 @@ class PaymentRefundController extends Controller
                 return back()->withErrors(['booking' => 'Mercado Pago no está configurado: no se puede devolver este pago desde aquí.']);
             }
             try {
-                $mp->refund($mpMatch[1], $partial || $payment->external_id !== 'MP-'.$mpMatch[1] ? $refundAmount : null, 'hh-refund-'.$payment->id.'-'.$refundAmount);
+                // En una cotización el cobro de Mercado Pago cubre varias reservas: siempre se manda el monto.
+                $mp->refund($mpMatch[1], $partial || $booking->quote_id || $payment->external_id !== 'MP-'.$mpMatch[1] ? $refundAmount : null, 'hh-refund-'.$payment->id.'-'.$refundAmount);
             } catch (\Throwable $e) {
                 return back()->withErrors(['booking' => $e->getMessage()]);
             }

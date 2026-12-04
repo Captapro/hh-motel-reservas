@@ -118,6 +118,9 @@ Route::get('/catalogo/pagar/{token}', [MercadoPagoController::class, 'pay'])->mi
 Route::post('/webhooks/mercadopago', [MercadoPagoController::class, 'webhook'])->middleware('throttle:120,1,webhooks.mercadopago')->name('webhooks.mercadopago');
 Route::post('/webhooks/ghl/marketing-baja', [GhlWebhookController::class, 'marketingOptOut'])->middleware('throttle:60,1,webhooks.ghl')->name('webhooks.ghl.marketing_optout');
 Route::post('/webhooks/ghl/atencion', [AttentionRequestController::class, 'store'])->middleware('throttle:60,1,webhooks.ghl.attention')->name('webhooks.ghl.attention');
+// Cotización de grupo que se le manda al cliente, con su botón de pago.
+Route::get('/cotizacion/{token}', [App\Http\Controllers\QuotePublicController::class, 'show'])->middleware('throttle:30,1,quotes.show')->name('quotes.show');
+Route::get('/cotizacion/{token}/pagar', [App\Http\Controllers\QuotePublicController::class, 'pay'])->middleware('throttle:10,1,quotes.pay')->name('quotes.pay');
 Route::get('/catalogo/reservado/{token}', [PublicBookingController::class, 'booked'])->name('catalog.booked');
 // El pase PDF se manda directo al cliente por WhatsApp (ver el botón de
 // "instrucciones de pago" en reservations/show) -- tiene que poder abrirlo
@@ -468,6 +471,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
     Route::get('/mercado-pago', [App\Http\Controllers\Admin\MercadoPagoController::class, 'index'])->middleware('role:administrador,contador')->name('mercadopago.index');
 
     Route::middleware('role:administrador')->group(function () {
+        Route::get('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'index'])->name('quotes.index');
+        Route::post('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'store'])->name('quotes.store');
+        Route::delete('/cotizaciones/{quote}', [App\Http\Controllers\Admin\QuoteController::class, 'destroy'])->name('quotes.destroy');
         // Ventas que quedaron en la planilla en vez del sistema.
         Route::get('/venta-pasada', [PastSaleController::class, 'create'])->name('past_sales.create');
         Route::post('/venta-pasada', [PastSaleController::class, 'store'])->name('past_sales.store');

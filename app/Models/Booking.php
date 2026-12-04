@@ -287,7 +287,7 @@ class Booking extends Model
         $expired = static::where('booking_status', 'PENDIENTE_PAGO')
             ->whereNotNull('expires_at')->where('expires_at', '<=', now())
             ->get()
-            ->filter(fn (Booking $b) => $b->origin !== 'catalogo' || ! app(MercadoPagoClient::class)->enabled() || MercadoPagoReconciler::wasChecked($b->id));
+            ->filter(fn (Booking $b) => ($b->origin !== 'catalogo' && ! $b->quote_id) || ! app(MercadoPagoClient::class)->enabled() || MercadoPagoReconciler::wasChecked($b->id));
 
         foreach ($expired as $booking) {
             $booking->update(['booking_status' => 'EXPIRADA', 'notes' => trim(($booking->notes ? $booking->notes."\n" : '').'Retención vencida: no se registró el pago a tiempo.')]);
