@@ -22,6 +22,7 @@ use App\Http\Controllers\Admin\HistoricalImportController;
 use App\Http\Controllers\Admin\LateArrivalSettingController;
 use App\Http\Controllers\Admin\OfferController;
 use App\Http\Controllers\Admin\PastSaleController;
+use App\Http\Controllers\Admin\ProductAnalyticsController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\RateRuleController;
 use App\Http\Controllers\Admin\RoomCategoryController;
@@ -460,6 +461,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
     Route::get('/analytics/descuentos', [AnalyticsController::class, 'discounts'])->middleware('role:soporte')->name('analytics.discounts');
     Route::get('/analytics/clientes', [CustomerBehaviorController::class, 'index'])->name('analytics.customers');
     Route::get('/analytics/extras', [ExtrasByMonthController::class, 'index'])->name('analytics.extras');
+    Route::get('/analytics/productos', [ProductAnalyticsController::class, 'show'])->name('analytics.products');
     Route::get('/analytics/records', [SalesRecordsController::class, 'index'])->name('analytics.records');
     Route::get('/analytics/clientes-que-vuelven', [HistoricalCustomersController::class, 'index'])->middleware('role:soporte')->name('analytics.returning');
 

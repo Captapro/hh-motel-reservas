@@ -219,7 +219,7 @@ class AnalyticsController extends Controller
     }
 
     /** @return array{0: Carbon, 1: Carbon, 2: string} */
-    private function resolveRange(Request $request): array
+    protected function resolveRange(Request $request): array
     {
         $tz = 'America/Santiago';
         $preset = (string) $request->query('preset', 'this_month');
@@ -255,7 +255,7 @@ class AnalyticsController extends Controller
      *
      * @return array{0: Carbon, 1: Carbon}
      */
-    private function previousRange(Carbon $start, Carbon $end, string $preset): array
+    protected function previousRange(Carbon $start, Carbon $end, string $preset): array
     {
         $now = now('America/Santiago');
         $live = $end->gt($now);
@@ -288,7 +288,7 @@ class AnalyticsController extends Controller
         return $local->betweenIncluded($start, $end);
     }
 
-    private function rangeLabel(Carbon $start, Carbon $end): string
+    protected function rangeLabel(Carbon $start, Carbon $end): string
     {
         return $start->format('d/m/Y').' – '.$end->format('d/m/Y');
     }

@@ -17,6 +17,7 @@
         <a href="{{ route('admin.analytics.discounts') }}" @class(['on' => $on === 'discounts'])>Descuentos y upsells</a>
     @endif
     <a href="{{ route('admin.analytics.customers') }}" @class(['on' => $on === 'customers'])>Comportamiento de clientes</a>
+    <a href="{{ route('admin.analytics.products') }}" @class(['on' => $on === 'products'])>Productos</a>
     <a href="{{ route('admin.analytics.extras') }}" @class(['on' => $on === 'extras'])>Extras por mes</a>
     <a href="{{ route('admin.analytics.records') }}" @class(['on' => $on === 'records'])>Récords de venta</a>
     @if (auth()->user()?->isSoporte())
