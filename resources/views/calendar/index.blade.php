@@ -157,7 +157,7 @@ table.sheet tr.total td{background:#f3f4f6;font-weight:700;border-top:2px solid 
      $in = ($b->checked_in_at ?? $b->starts_at)->copy()->timezone('America/Santiago');
      $outDiff = $b->checkOutDiffMinutes();
     @endphp
-    <tr data-href="{{ route('reservations.show', $b->code) }}" data-state="{{ $k }}" @if ($soon->contains('id', $b->id)) data-soon="1" @endif @if ($r['future']) data-future="1" style="display:none" @endif class="{{ in_array($k, ['cancelada', 'vencida', 'no_show'], true) ? 'dim' : '' }}">
+    <tr data-href="{{ route('reservations.show', $b->code) }}" data-state="{{ $k }}" @if ($soon->contains('id', $b->id)) data-soon="1" @endif @if ($r['future']) data-future="1" style="display:none" @endif class="{{ in_array($k, ['cancelada', 'vencida', 'no_show'], true) ? 'dim' : '' }} {{ in_array($k, ['cancelada', 'vencida'], true) ? 'nula' : '' }}">
      <td data-label="Check-in"><b>{{ $in->format('H:i') }}</b>@if(! $in->isSameDay($date)) <small>({{ $in->locale('es')->isoFormat('ddd D') }})</small>@endif @unless($b->checked_in_at)<small>reservada</small>@endunless</td>
      <td data-label="Check-out">{{ $b->bookedEndsAt()->copy()->timezone('America/Santiago')->format('H:i') }}</td>
      <td data-label="Salida real">@if ($b->checked_out_at){{ $b->checked_out_at->copy()->timezone('America/Santiago')->format('H:i') }}@if ($outDiff) <small class="{{ $outDiff > 0 ? 'late-out' : '' }}">{{ $outDiff > 0 ? '+' : '−' }}{{ \App\Support\TimeFormat::minutes($outDiff) }}</small>@endif @else — @endif</td>
@@ -206,6 +206,12 @@ table.sheet tr.total td{background:#f3f4f6;font-weight:700;border-top:2px solid 
 table.sheet tr.dim td{color:#9ca3af}
 #agenda-table small.late-out{color:#b91c1c;font-weight:700}
 a.ag-act{color:#c2410c;font-weight:700;text-decoration:none;white-space:nowrap}
+/* Reserva nula (vencida sin pago o cancelada): fila sin color y tachada. El estado queda legible. */
+table.sheet tr.nula td{position:relative;color:#a3a7ae !important}
+table.sheet tr.nula td *{color:#a3a7ae !important;background:transparent !important}
+table.sheet tr.nula td::after{content:'';position:absolute;left:0;right:0;top:50%;border-top:1.5px solid #9ca3af;pointer-events:none}
+table.sheet tr.nula td[data-label="Estado"]::after{display:none}
+table.sheet tr.nula td[data-label="Estado"] span{color:#6b7280 !important;border:1px solid #c4c8ce}
 </style>
 <script>
 document.querySelectorAll('.agenda-chip').forEach(function (chip) {
