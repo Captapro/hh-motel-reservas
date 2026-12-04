@@ -158,6 +158,13 @@
         .origin-tag.origin-presencial { background:#eceef1; border-color:#c9ccd2; color:#42464e; }
         .origin-tag.origin-recepcion { background:#efe6fb; border-color:#c9afe9; color:#5b2e91; }
         .compact .origin-tag { font-size:9.5px; padding:0 6px; }
+        /* El nombre nunca se parte y todas las tarjetas miden lo mismo: en la tarjeta solo
+           "Online" lleva texto; presencial y asistida quedan en su ícono. */
+        .card .card-head b { white-space:nowrap; }
+        .card .card-head .origin-presencial .origin-txt, .card .card-head .origin-recepcion .origin-txt { display:none; }
+        .chips .card .card-head .origin-tag { position:absolute; top:-7px; right:-4px; z-index:2; padding:0 4px; }
+        .chips .card .card-head .origin-txt { display:none; }
+        .chips .card { position:relative; }
         .checkin-btn { display:block; width:100%; text-align:center; background:#ff7918; color:#fff; border:1px solid #ff7918; text-decoration:none; padding:8px; border-radius:7px; font-size:12.5px; font-weight:600; cursor:pointer; }
         .checkin-btn:hover { background:#df6209; }
 
