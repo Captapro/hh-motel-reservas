@@ -7,12 +7,19 @@
     /* Todos los botones de la lista del mismo alto y en una sola línea. */
     .q-actions { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
     .q-actions form { margin:0; display:flex; }
-    /* Fecha, hora y duración de un toque. */
-    .q-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 16px; }
-    .q-chips input { width:auto !important; margin:0 !important; height:38px; }
-    button.q-chip { height:38px; min-width:64px; padding:0 12px; margin:0; border-radius:9px; border:1px solid #d1d5db !important; background:#fff !important; color:#374151 !important; font-size:13px; cursor:pointer; }
-    button.q-chip.on { background:#ff7918 !important; border-color:#ff7918 !important; color:#fff !important; font-weight:700; }
-    button.q-chip:disabled { opacity:.35; cursor:default; }
+    /* Cuándo: una sola fila, como en el catálogo. */
+    .q-when { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)) auto; gap:12px; align-items:end; max-width:900px; }
+    .q-when label { margin:0 0 5px; }
+    .q-when input, .q-when select { height:44px; margin:0; }
+    .q-when .btn { height:44px; white-space:nowrap; padding:0 20px; }
+    .q-quick { display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap; }
+    .q-quick button { height:30px; margin:0; padding:0 14px; border-radius:20px; border:1px solid #ffd2ae !important; background:#fff4eb !important; color:#c2560a !important; font-size:12.5px; font-weight:600; cursor:pointer; }
+    .q-quick span { font-size:13px; opacity:.75; margin-left:6px; }
+    .q-when label { margin-top:0 !important; }
+    @media (max-width:720px) { .q-when { grid-template-columns:1fr 1fr; } .q-when > :first-child, .q-when .btn { grid-column:1 / -1; } }
+    .q-list td { vertical-align:middle; padding-top:12px; padding-bottom:12px; }
+    .q-list td.actions { display:table-cell; }
+    .q-list details summary { margin-top:4px; font-size:12.5px; }
     .q-actions .btn, .q-actions .danger-btn { display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 14px !important; margin:0; font-size:13px; line-height:1; white-space:nowrap; text-decoration:none; box-sizing:border-box; }
 </style>
 @php
@@ -62,63 +69,73 @@
         $pickTime = old('time', $search['time'] ?? '');
         $pickDuration = (int) old('duration', $search['duration'] ?? 180);
         $today = now()->timezone(config('app.timezone'))->startOfDay();
-        $weekdays = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
         $slots = [];
-        for ($m = 600; $m < 1440; $m += 30) {
-            $slots[] = sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+        for ($m = 600; $m <= 1440 + 120; $m += 30) {
+            $slots[] = sprintf('%02d:%02d', intdiv($m, 60) % 24, $m % 60);
+        }
+        // Una hora guardada fuera de la lista no se pierde.
+        if ($pickTime !== '' && ! in_array($pickTime, $slots, true)) {
+            $slots[] = $pickTime;
         }
     @endphp
     <form method="GET" action="{{ route('admin.quotes.index') }}" id="q-when">
         @if ($draft)<input type="hidden" name="draft" value="{{ $draft->id }}">@endif
-        <label for="q-date">Fecha</label>
-        <div class="q-chips">
-            @for ($d = 0; $d < 10; $d++)
-                @php $day = $today->copy()->addDays($d); @endphp
-                <button type="button" class="q-chip" data-for="q-date" data-value="{{ $day->toDateString() }}">
-                    {{ $d === 0 ? 'Hoy' : ($d === 1 ? 'Mañana' : $weekdays[$day->dayOfWeek]) }} <b>{{ $day->format('d/m') }}</b>
-                </button>
-            @endfor
-            <input id="q-date" type="date" name="date" required min="{{ $today->toDateString() }}" value="{{ $pickDate }}" title="Otra fecha">
+        <div class="q-when">
+            <div><label for="q-date">Fecha</label><input id="q-date" type="date" name="date" required min="{{ $today->toDateString() }}" value="{{ $pickDate ?: $today->toDateString() }}"></div>
+            <div><label for="q-time">Hora de llegada</label>
+                <select id="q-time" name="time" required>
+                    <option value="">Elige una hora</option>
+                    @foreach (collect($slots)->groupBy(fn ($slot) => $slot < '06:00' ? 'Madrugada de esa fecha' : 'Durante el día') as $group => $times)
+                        <optgroup label="{{ $group }}">
+                            @foreach ($times as $slot)
+                                <option value="{{ $slot }}" @selected($pickTime === $slot)>{{ $slot }}</option>
+                            @endforeach
+                        </optgroup>
+                    @endforeach
+                </select>
+            </div>
+            <div><label for="q-duration">Duración</label>
+                <select id="q-duration" name="duration" required>
+                    @foreach ($durations as $m)
+                        <option value="{{ $m }}" @selected($pickDuration === (int) $m)>{{ $dur($m) }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <button type="submit" class="btn">Ver Playrooms libres</button>
         </div>
-        <label for="q-time">Hora de llegada</label>
-        <div class="q-chips">
-            @foreach ($slots as $slot)
-                <button type="button" class="q-chip" data-for="q-time" data-value="{{ $slot }}">{{ $slot }}</button>
-            @endforeach
-            <input id="q-time" type="time" name="time" required value="{{ $pickTime }}" title="Otra hora (por ejemplo, de madrugada)">
+        <div class="q-quick">
+            <button type="button" data-days="0">Hoy</button>
+            <button type="button" data-days="1">Mañana</button>
+            <button type="button" data-weekday="5">Este viernes</button>
+            <button type="button" data-weekday="6">Este sábado</button>
+            <span id="q-day" aria-live="polite"></span>
         </div>
-        <label for="q-duration">Duración</label>
-        <div class="q-chips">
-            @foreach ($durations as $m)
-                <button type="button" class="q-chip" data-for="q-duration" data-value="{{ $m }}">{{ $dur($m) }}</button>
-            @endforeach
-            <select id="q-duration" name="duration" required hidden>
-                @foreach ($durations as $m)
-                    <option value="{{ $m }}" @selected($pickDuration === (int) $m)>{{ $dur($m) }}</option>
-                @endforeach
-            </select>
-        </div>
-        <button type="submit" class="btn secondary">Ver Playrooms libres</button>
     </form>
     <script>
         (() => {
             const form = document.getElementById('q-when');
+            const date = document.getElementById('q-date');
+            const time = document.getElementById('q-time');
             const today = '{{ $today->toDateString() }}';
             const now = '{{ now()->timezone(config('app.timezone'))->format('H:i') }}';
+            // Fechas en UTC para que el huso del navegador no cambie el día.
+            const base = new Date(today + 'T00:00:00Z');
             const paint = () => {
-                for (const chip of form.querySelectorAll('.q-chip')) {
-                    chip.classList.toggle('on', document.getElementById(chip.dataset.for).value === chip.dataset.value);
-                    // Hoy: las horas que ya pasaron no se pueden elegir.
-                    if (chip.dataset.for === 'q-time') chip.disabled = document.getElementById('q-date').value === today && chip.dataset.value <= now;
-                }
+                document.getElementById('q-day').textContent = date.value
+                    ? new Date(date.value + 'T00:00:00Z').toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+                    : '';
+                // Hoy: las horas que ya pasaron no se pueden elegir.
+                for (const option of time.options) option.disabled = option.value !== '' && date.value === today && option.value <= now;
+                if (time.selectedOptions[0]?.disabled) time.value = '';
             };
             form.addEventListener('click', (event) => {
-                const chip = event.target.closest('.q-chip');
-                if (!chip) return;
-                document.getElementById(chip.dataset.for).value = chip.dataset.value;
+                const quick = event.target.closest('.q-quick button');
+                if (!quick) return;
+                const days = quick.dataset.weekday ? (Number(quick.dataset.weekday) - base.getUTCDay() + 7) % 7 : Number(quick.dataset.days);
+                date.value = new Date(base.getTime() + days * 86400000).toISOString().slice(0, 10);
                 paint();
             });
-            form.addEventListener('input', paint);
+            date.addEventListener('input', paint);
             paint();
         })();
     </script>
@@ -255,7 +272,7 @@
     @if ($quotes->isEmpty())
         <p class="sub">Todavía no hay cotizaciones.</p>
     @else
-    <table class="tbl-compact">
+    <table class="tbl-compact q-list">
         <tr><th>Código</th><th>Cliente</th><th>Llegada</th><th>Playrooms</th><th>Total</th><th>Estado</th><th></th></tr>
         @foreach ($quotes as $q)
             @php
