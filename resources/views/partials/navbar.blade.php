@@ -211,6 +211,7 @@
         if (win) win.focus();
     });
 </script>
+@include('partials.voucher-notice')
 @unless ($hhRound)
     @include('partials.help-widget')
 @endunless

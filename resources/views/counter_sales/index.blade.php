@@ -204,7 +204,7 @@
                 <input type="number" name="amount" id="cs-amount" min="1" value="{{ old('amount') }}" placeholder="Se completa solo" required>
                 <small>Si cobraste menos que el total, explica en la nota.</small>
             </label>
-            <label class="f" id="cs-voucher-wrap">N° voucher <small id="cs-voucher-hint">(débito o crédito: obligatorio)</small>
+            <label class="f" id="cs-voucher-wrap">N° voucher <small id="cs-voucher-hint">(solo débito o crédito)</small>
                 <input type="text" name="voucher_number" id="cs-voucher" value="{{ old('voucher_number') }}" inputmode="numeric" autocomplete="off">
             </label>
             <label class="f">N° boleta <small>(puede ir después)</small>
@@ -330,8 +330,10 @@
             function syncMethod() {
                 const checked = form.querySelector('input[name=payment_method_id]:checked');
                 const card = checked && ['debito', 'credito'].includes(checked.dataset.code);
-                voucher.required = !!card;
-                hint.textContent = card ? '(obligatorio)' : '(solo débito o crédito)';
+                const auto = @json(app(\App\Services\Payments\MachineVoucher::class)->enabled());
+                voucher.required = !!card && !auto;
+                voucher.placeholder = card && auto ? 'Automático' : '';
+                hint.textContent = card ? (auto ? '(se completa solo desde la máquina)' : '(obligatorio)') : '(solo débito o crédito)';
             }
             form.querySelectorAll('input[name=payment_method_id]').forEach((r) => r.addEventListener('change', syncMethod));
             syncMethod();

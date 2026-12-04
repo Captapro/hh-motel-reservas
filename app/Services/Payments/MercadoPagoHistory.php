@@ -46,6 +46,73 @@ class MercadoPagoHistory
         // Dos minutos de caché: abrir y recargar la página no castiga la API de Mercado Pago.
         $raw = Cache::remember('mp-history:'.$from->format('Y-m'), 120, fn () => $this->fetch($from, $to));
 
+        [$rows, $local] = $this->rows($raw, $tz);
+        $rows = $this->matchMachine($this->numberMachine($rows), $from, $to);
+
+        // Canal "Otro": movimientos de la cuenta sin máquina ni reserva (no son del
+        // motel y no llegan a su saldo). Se muestran aparte, fuera de los totales.
+        $allApproved = $rows->where('status', 'approved');
+        $approved = $allApproved->where('channel', '!=', 'Otro');
+        $mpIds = $rows->pluck('id')->all();
+        $missingInMp = $local
+            ->filter(fn (Payment $p) => $p->status === 'aprobado' && $p->created_at->between($from, $to) && ! str_contains($p->external_id, '-RESTO-'))
+            ->reject(fn (Payment $p) => in_array(explode('-', $p->external_id)[1] ?? '', $mpIds, true))
+            ->load('booking:id,code')
+            ->values();
+
+        return [
+            // El detalle es de un día; los totales siempre son del mes.
+            'rows' => $day ? $rows->filter(fn ($r) => $r['at']->toDateString() === $day)->values() : $rows,
+            'totals' => [
+                'gross' => $approved->sum('amount'),
+                'fees' => $approved->sum('fee'),
+                'net' => $approved->sum('net'),
+                'count' => $approved->count(),
+                'online' => $approved->where('channel', 'Reserva online')->sum('amount'),
+                'point' => $approved->where('point', true)->sum('amount'),
+                'missing' => $rows->where('missing', true)->count(),
+                'other' => $allApproved->where('channel', 'Otro')->sum('amount'),
+                'other_count' => $allApproved->where('channel', 'Otro')->count(),
+            ],
+            'missing_in_mp' => $missingInMp,
+            'days' => $this->days($rows, $from, $to, $tz),
+        ];
+    }
+
+    /**
+     * Cobros de la máquina numerados y cruzados, para saber cuál falta anotar.
+     * Lo anterior a hoy se guarda un rato; lo de hoy se lee siempre en vivo.
+     *
+     * @param  array<int, int|string>  $ignore  pagos que no deben contar como anotados
+     */
+    public function machineCharges(\Carbon\CarbonInterface $since, \Carbon\CarbonInterface $until, array $ignore = []): Collection
+    {
+        $tz = 'America/Santiago';
+        $month = Carbon::instance($since)->timezone($tz)->startOfMonth();
+        $last = Carbon::instance($until)->timezone($tz)->startOfMonth();
+        $today = now($tz)->startOfDay();
+        $all = collect();
+        for (; $month->lte($last); $month = $month->copy()->addMonthNoOverflow()) {
+            $end = $month->copy()->endOfMonth();
+            $raw = [];
+            if ($month->lt($today)) {
+                $past = $end->lt($today) ? $end : $today->copy()->subSecond();
+                $raw = Cache::remember('mp-past:'.$month->format('Y-m').':'.$past->format('d'), 600, fn () => $this->fetch($month, $past));
+            }
+            if ($end->gte($today)) {
+                $raw = array_merge($raw, $this->fetch($month->gt($today) ? $month : $today, $end));
+            }
+            // El tramo guardado y el de hoy se piden aparte: un cobro repetido correría el correlativo.
+            [$rows] = $this->rows(collect($raw)->unique('id')->values()->all(), $tz);
+            $all = $all->concat($this->matchMachine($this->numberMachine($rows), $month, $end, $ignore));
+        }
+
+        return $all;
+    }
+
+    /** @return array{0: Collection, 1: Collection} las filas de Mercado Pago y los pagos del sistema con operación MP */
+    private function rows(array $raw, string $tz): array
+    {
         $codes = collect($raw)->pluck('external_reference')->filter()->unique();
         $bookings = Booking::with('room:id,name')->whereIn('code', $codes)->get(['id', 'code', 'room_id'])->keyBy('code');
         $local = Payment::where('external_id', 'like', 'MP-%')->get(['id', 'booking_id', 'external_id', 'amount', 'status', 'created_at']);
@@ -93,36 +160,7 @@ class MercadoPagoHistory
                 'missing' => $status === 'approved' && $booking && ! $inSystem,
             ];
         })->sortByDesc('at')->values();
-        $rows = $this->matchMachine($this->numberMachine($rows), $from, $to);
-
-        // Canal "Otro": movimientos de la cuenta sin máquina ni reserva (no son del
-        // motel y no llegan a su saldo). Se muestran aparte, fuera de los totales.
-        $allApproved = $rows->where('status', 'approved');
-        $approved = $allApproved->where('channel', '!=', 'Otro');
-        $mpIds = $rows->pluck('id')->all();
-        $missingInMp = $local
-            ->filter(fn (Payment $p) => $p->status === 'aprobado' && $p->created_at->between($from, $to) && ! str_contains($p->external_id, '-RESTO-'))
-            ->reject(fn (Payment $p) => in_array(explode('-', $p->external_id)[1] ?? '', $mpIds, true))
-            ->load('booking:id,code')
-            ->values();
-
-        return [
-            // El detalle es de un día; los totales siempre son del mes.
-            'rows' => $day ? $rows->filter(fn ($r) => $r['at']->toDateString() === $day)->values() : $rows,
-            'totals' => [
-                'gross' => $approved->sum('amount'),
-                'fees' => $approved->sum('fee'),
-                'net' => $approved->sum('net'),
-                'count' => $approved->count(),
-                'online' => $approved->where('channel', 'Reserva online')->sum('amount'),
-                'point' => $approved->where('point', true)->sum('amount'),
-                'missing' => $rows->where('missing', true)->count(),
-                'other' => $allApproved->where('channel', 'Otro')->sum('amount'),
-                'other_count' => $allApproved->where('channel', 'Otro')->count(),
-            ],
-            'missing_in_mp' => $missingInMp,
-            'days' => $this->days($rows, $from, $to, $tz),
-        ];
+        return [$rows, $local];
     }
 
     /**
@@ -131,7 +169,7 @@ class MercadoPagoHistory
      */
     private function numberMachine(Collection $rows): Collection
     {
-        $order = $rows->filter(fn ($r) => $r['point'] && $r['status'] === 'approved')
+        $order = $rows->filter(fn ($r) => $r['point'] && in_array($r['status'], ['approved', 'refunded', 'charged_back'], true))
             ->sortBy(fn ($r) => $r['at']->getTimestamp().'-'.$r['id'])->pluck('id')->values()->flip();
 
         return $rows->map(fn ($r) => $order->has($r['id'])
@@ -147,16 +185,18 @@ class MercadoPagoHistory
      * mismo monto y a menos de MATCH_MINUTES, el más cercano. Cada pago se
      * usa una sola vez.
      */
-    private function matchMachine(Collection $rows, Carbon $from, Carbon $to): Collection
+    private function matchMachine(Collection $rows, Carbon $from, Carbon $to, array $ignore = []): Collection
     {
         $cards = Payment::with('booking:id,code,room_id', 'booking.room:id,name')->where('status', 'aprobado')
             ->whereHas('paymentMethod', fn ($q) => $q->whereIn('code', ['debito', 'credito']))
             ->whereBetween('created_at', [$from->copy()->subHour(), $to->copy()->addHour()])
             ->get(['id', 'booking_id', 'voucher_number', 'amount', 'created_at'])
-            ->concat($this->counterCards($from->copy()->subHour(), $to->copy()->addHour()));
-        $byVoucher = $cards->filter(fn (Payment $p) => ctype_digit(ltrim((string) $p->voucher_number)) && (int) $p->voucher_number > 0
+            ->concat($this->counterCards($from->copy()->subHour(), $to->copy()->addHour()))
+            ->reject(fn (Payment $p) => in_array((string) $p->id, array_map('strval', $ignore), true))
+            ->values();
+        $byVoucher = $cards->filter(fn (Payment $p) => VoucherNumber::number($p->voucher_number) !== null
                 && $p->created_at->between($from, $to))
-            ->groupBy(fn (Payment $p) => (int) $p->voucher_number);
+            ->groupBy(fn (Payment $p) => VoucherNumber::number($p->voucher_number));
         $used = [];
         $matched = function (array $r, Collection $payments) use (&$used) {
             foreach ($payments as $p) {

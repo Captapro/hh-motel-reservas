@@ -8,6 +8,8 @@ use App\Models\CounterSale;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Services\Payments\MachineVoucher;
+use App\Services\Payments\VoucherNumber;
 use App\Services\Sales\CounterSaleService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -67,7 +69,7 @@ class CounterSaleController extends Controller
             'buyer_name' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:300'],
             'amount' => ['nullable', 'integer', 'min:1'],
-            'voucher_number' => [in_array($method->code, ['debito', 'credito'], true) ? 'required' : 'nullable', 'string', 'max:100'],
+            'voucher_number' => [in_array($method->code, ['debito', 'credito'], true) && ! app(MachineVoucher::class)->enabled() ? 'required' : 'nullable', 'string', 'max:100'],
             'receipt_number' => ['nullable', 'string', 'max:100'],
             'paid_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
         ], [
@@ -104,7 +106,7 @@ class CounterSaleController extends Controller
 
         // Voucher ya usado en el mes (en una reserva o en otra venta suelta):
         // se avisa antes de guardar, sin bloquear si recepción confirma.
-        $voucher = trim((string) ($validated['voucher_number'] ?? ''));
+        $voucher = (string) VoucherNumber::clean($validated['voucher_number'] ?? null);
         if ($voucher !== '' && ctype_digit($voucher) && ! $request->boolean('voucher_ok')) {
             if ($where = self::voucherInUse($voucher, ($paidAt ?? now())->copy()->timezone(self::TZ)->startOfMonth())) {
                 return back()->withInput()->with('voucher_repetido', true)->withErrors(['voucher_number' => 'El voucher '.$voucher.' ya está anotado en '.$where.'. Mira el número en el voucher de la máquina: si te equivocaste, corrígelo.']);
@@ -124,6 +126,10 @@ class CounterSaleController extends Controller
             ], auth()->id());
         } catch (InsufficientStockException $e) {
             return back()->withInput()->withErrors(['items' => $e->getMessage()]);
+        }
+
+        if ($notice = app(MachineVoucher::class)->forCounterSale($sale->load('paymentMethod'), auth()->id())) {
+            $request->session()->flash('voucher_aviso', $notice);
         }
 
         return redirect()->route('cash.counter.index', ['dia' => $sale->paid_at->timezone(self::TZ)->toDateString()])
@@ -150,10 +156,11 @@ class CounterSaleController extends Controller
     {
         $payment = Payment::with(['booking:id,code,room_id', 'booking.room:id,name'])
             ->where('status', 'aprobado')
-            ->whereRaw('TRIM(voucher_number) = ?', [$voucher])
+            ->whereNotNull('voucher_number')
             ->where('created_at', '>=', $monthStart)
             ->orderByDesc('created_at')
-            ->first();
+            ->get()
+            ->first(fn (Payment $p) => VoucherNumber::number($p->voucher_number) === (int) $voucher);
         if ($payment) {
             $where = $payment->booking?->code
                 ? $payment->booking->code.($payment->booking->room?->name ? ' ('.$payment->booking->room->name.')' : '')
@@ -165,11 +172,12 @@ class CounterSaleController extends Controller
             return null;
         }
         $sale = CounterSale::valid()
-            ->whereRaw('TRIM(voucher_number) = ?', [$voucher])
+            ->whereNotNull('voucher_number')
             ->where('paid_at', '>=', $monthStart)
             ->when($ignoreCounterSale, fn ($q) => $q->whereKeyNot($ignoreCounterSale))
             ->orderByDesc('paid_at')
-            ->first();
+            ->get()
+            ->first(fn (CounterSale $c) => VoucherNumber::number($c->voucher_number) === (int) $voucher);
 
         return $sale ? 'la venta suelta '.$sale->code.' por $'.number_format((int) $sale->amount, 0, ',', '.').' ('.$sale->paid_at->timezone(self::TZ)->format('d/m H:i').')' : null;
     }

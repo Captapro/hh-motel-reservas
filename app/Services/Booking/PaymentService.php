@@ -34,7 +34,9 @@ class PaymentService
                 $existing = $locked->payments()->where('request_token', $requestToken)->first();
                 if ($existing) {
                     if ((int) $existing->amount !== $amount || (int) $existing->payment_method_id !== (int) $method->id
-                        || $existing->receipt_number !== $receiptNumber || $existing->voucher_number !== $voucherNumber) {
+                        || $existing->receipt_number !== $receiptNumber
+                        // Sin número escrito, el que tenga lo puso la máquina: es el mismo envío.
+                        || ($voucherNumber !== null && $existing->voucher_number !== $voucherNumber)) {
                         throw ValidationException::withMessages(['amount' => 'Este formulario ya registró otro pago. Abre un formulario nuevo para una operación distinta.']);
                     }
 

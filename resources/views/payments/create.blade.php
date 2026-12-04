@@ -146,7 +146,7 @@
             <div class="pay-grid" id="doc-grid">
                 <div id="voucher-field">
                     <label for="voucher-number" id="voucher-label">N° de voucher</label>
-                    <input id="voucher-number" type="text" name="voucher_number" value="{{ old('voucher_number') }}" placeholder="Ej. 146" inputmode="numeric" autocomplete="off">
+                    <input id="voucher-number" type="text" name="voucher_number" value="{{ old('voucher_number') }}" placeholder="{{ app(\App\Services\Payments\MachineVoucher::class)->enabled() ? 'Automático' : 'Ej. 146' }}" inputmode="numeric" autocomplete="off">
                 </div>
                 <div id="receipt-field">
                     <label for="receipt-number" id="receipt-label">N° de boleta</label>
@@ -264,6 +264,8 @@
             const title = document.getElementById('doc-title');
             const hint = document.getElementById('doc-hint');
             if (!select) return;
+            // Con la máquina conectada, el número de voucher lo pone el sistema.
+            const autoVoucher = @json(app(\App\Services\Payments\MachineVoucher::class)->enabled());
 
             function apply() {
                 const code = select.selectedOptions[0]?.dataset.code;
@@ -282,11 +284,11 @@
                 if (cardLike) receiptInput.value = '';
 
                 document.getElementById('doc-grid').classList.toggle('doc-single', cashLike || cardLike);
-                title.textContent = cashLike ? 'N° de boleta' : cardLike ? 'N° de voucher' : 'Comprobante';
+                title.textContent = cashLike ? 'N° de boleta' : cardLike ? (autoVoucher ? 'Voucher (se completa solo)' : 'N° de voucher') : 'Comprobante';
                 hint.textContent = code === 'efectivo' ? 'Si el SII aún no la entrega, déjalo vacío y agrégalo después: queda pendiente en la Caja.'
                     : code === 'transferencia' ? 'Si la entregas cuando llegue el cliente, déjalo vacío y agrégalo después: queda pendiente en la Caja.'
                     : cashLike ? 'Es el número de la boleta que entregas al cliente.'
-                    : cardLike ? 'Es el número que sale en el voucher del POS.'
+                    : cardLike ? (autoVoucher ? 'Déjalo vacío: el sistema lo toma de la máquina y al guardar te dice cuál escribir en el papel.' : 'Es el número que sale en el voucher del POS.')
                     : 'Escribe el N° de voucher o el de boleta: basta con uno.';
             }
 

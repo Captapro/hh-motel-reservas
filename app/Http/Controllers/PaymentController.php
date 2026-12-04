@@ -10,6 +10,8 @@ use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\PaymentMethod;
 use App\Services\Booking\PaymentService;
+use App\Services\Payments\MachineVoucher;
+use App\Services\Payments\VoucherNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -43,7 +45,7 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function store(Request $request, string $code, PaymentService $paymentService, BookingService $bookingService): RedirectResponse
+    public function store(Request $request, string $code, PaymentService $paymentService, BookingService $bookingService, MachineVoucher $machineVoucher): RedirectResponse
     {
         $booking = Booking::where('code', $code)->firstOrFail();
 
@@ -61,8 +63,9 @@ class PaymentController extends Controller
                 'receipt_number' => ['nullable', 'string', 'max:100'],
                 'voucher_number' => ['nullable', 'string', 'max:100'],
             ],
+            // Con la máquina conectada el correlativo se pone solo (MachineVoucher).
             'debito', 'credito' => [
-                'voucher_number' => ['required', 'string', 'max:100'],
+                'voucher_number' => [$machineVoucher->enabled() ? 'nullable' : 'required', 'string', 'max:100'],
                 'receipt_number' => ['nullable', 'string', 'max:100'],
             ],
             default => [
@@ -101,7 +104,8 @@ class PaymentController extends Controller
         // la máquina puede pagar dos piezas y ahí el voucher se repite de
         // verdad. El correlativo del voucher es del mes, así que se busca en
         // el mes corrido.
-        $voucher = trim((string) ($validated['voucher_number'] ?? ''));
+        $validated['voucher_number'] = VoucherNumber::clean($validated['voucher_number'] ?? null);
+        $voucher = (string) $validated['voucher_number'];
         if ($voucher !== '' && ctype_digit($voucher) && ! $request->boolean('voucher_ok')) {
             // También mira las ventas sueltas (sin reserva) del mes.
             if ($donde = CounterSaleController::voucherInUse($voucher, now()->startOfMonth())) {
@@ -153,6 +157,10 @@ class PaymentController extends Controller
             $payment->save();
             AuditLog::record(auth()->id(), 'pago.fecha', 'Payment', $payment->id,
                 $old + ['reason' => 'Fecha real indicada al registrar el cobro'], ['created_at' => $payment->created_at->toIso8601String()]);
+        }
+
+        if ($notice = $machineVoucher->forPayment($payment->load('paymentMethod'), auth()->id())) {
+            $request->session()->flash('voucher_aviso', $notice);
         }
 
         // Pago a una reserva vencida (el cliente transfirió después de que se
