@@ -7,6 +7,12 @@
     /* Todos los botones de la lista del mismo alto y en una sola línea. */
     .q-actions { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
     .q-actions form { margin:0; display:flex; }
+    /* Fecha, hora y duración de un toque. */
+    .q-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 16px; }
+    .q-chips input { width:auto !important; margin:0 !important; height:38px; }
+    button.q-chip { height:38px; min-width:64px; padding:0 12px; margin:0; border-radius:9px; border:1px solid #d1d5db !important; background:#fff !important; color:#374151 !important; font-size:13px; cursor:pointer; }
+    button.q-chip.on { background:#ff7918 !important; border-color:#ff7918 !important; color:#fff !important; font-weight:700; }
+    button.q-chip:disabled { opacity:.35; cursor:default; }
     .q-actions .btn, .q-actions .danger-btn { display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 14px !important; margin:0; font-size:13px; line-height:1; white-space:nowrap; text-decoration:none; box-sizing:border-box; }
 </style>
 @php
@@ -51,19 +57,71 @@
 
 <div class="card">
     <h2>1. Cuándo</h2>
-    <form method="GET" action="{{ route('admin.quotes.index') }}" class="add-row">
+    @php
+        $pickDate = old('date', $search['date'] ?? '');
+        $pickTime = old('time', $search['time'] ?? '');
+        $pickDuration = (int) old('duration', $search['duration'] ?? 180);
+        $today = now()->timezone(config('app.timezone'))->startOfDay();
+        $weekdays = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+        $slots = [];
+        for ($m = 600; $m < 1440; $m += 30) {
+            $slots[] = sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+        }
+    @endphp
+    <form method="GET" action="{{ route('admin.quotes.index') }}" id="q-when">
         @if ($draft)<input type="hidden" name="draft" value="{{ $draft->id }}">@endif
-        <div><label for="q-date">Fecha</label><input id="q-date" type="date" name="date" required value="{{ old('date', $search['date'] ?? '') }}"></div>
-        <div><label for="q-time">Hora de llegada</label><input id="q-time" type="time" name="time" required value="{{ old('time', $search['time'] ?? '') }}"></div>
-        <div><label for="q-duration">Duración</label>
-            <select id="q-duration" name="duration" required>
+        <label for="q-date">Fecha</label>
+        <div class="q-chips">
+            @for ($d = 0; $d < 10; $d++)
+                @php $day = $today->copy()->addDays($d); @endphp
+                <button type="button" class="q-chip" data-for="q-date" data-value="{{ $day->toDateString() }}">
+                    {{ $d === 0 ? 'Hoy' : ($d === 1 ? 'Mañana' : $weekdays[$day->dayOfWeek]) }} <b>{{ $day->format('d/m') }}</b>
+                </button>
+            @endfor
+            <input id="q-date" type="date" name="date" required min="{{ $today->toDateString() }}" value="{{ $pickDate }}" title="Otra fecha">
+        </div>
+        <label for="q-time">Hora de llegada</label>
+        <div class="q-chips">
+            @foreach ($slots as $slot)
+                <button type="button" class="q-chip" data-for="q-time" data-value="{{ $slot }}">{{ $slot }}</button>
+            @endforeach
+            <input id="q-time" type="time" name="time" required value="{{ $pickTime }}" title="Otra hora (por ejemplo, de madrugada)">
+        </div>
+        <label for="q-duration">Duración</label>
+        <div class="q-chips">
+            @foreach ($durations as $m)
+                <button type="button" class="q-chip" data-for="q-duration" data-value="{{ $m }}">{{ $dur($m) }}</button>
+            @endforeach
+            <select id="q-duration" name="duration" required hidden>
                 @foreach ($durations as $m)
-                    <option value="{{ $m }}" @selected((int) old('duration', $search['duration'] ?? 180) === (int) $m)>{{ $dur($m) }}</option>
+                    <option value="{{ $m }}" @selected($pickDuration === (int) $m)>{{ $dur($m) }}</option>
                 @endforeach
             </select>
         </div>
         <button type="submit" class="btn secondary">Ver Playrooms libres</button>
     </form>
+    <script>
+        (() => {
+            const form = document.getElementById('q-when');
+            const today = '{{ $today->toDateString() }}';
+            const now = '{{ now()->timezone(config('app.timezone'))->format('H:i') }}';
+            const paint = () => {
+                for (const chip of form.querySelectorAll('.q-chip')) {
+                    chip.classList.toggle('on', document.getElementById(chip.dataset.for).value === chip.dataset.value);
+                    // Hoy: las horas que ya pasaron no se pueden elegir.
+                    if (chip.dataset.for === 'q-time') chip.disabled = document.getElementById('q-date').value === today && chip.dataset.value <= now;
+                }
+            };
+            form.addEventListener('click', (event) => {
+                const chip = event.target.closest('.q-chip');
+                if (!chip) return;
+                document.getElementById(chip.dataset.for).value = chip.dataset.value;
+                paint();
+            });
+            form.addEventListener('input', paint);
+            paint();
+        })();
+    </script>
     @if ($unavailable->isNotEmpty())
         <p class="sub" style="margin-bottom:4px;"><b>No aparecen en la lista:</b></p>
         @foreach ($unavailable as $reason => $list)
