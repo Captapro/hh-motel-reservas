@@ -1,0 +1,19 @@
+{
+  "name": "HH Motel — Recepción",
+  "short_name": "HH Recepción",
+  "description": "Tablero, reservas y caja de recepción de HH Motel.",
+  "id": "/habitaciones",
+  "start_url": "/habitaciones",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "lang": "es-CL",
+  "icons": [
+    { "src": "/images/icon-192.png?v=2", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/images/icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/images/icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

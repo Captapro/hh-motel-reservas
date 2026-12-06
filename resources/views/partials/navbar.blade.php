@@ -116,6 +116,7 @@
         <a class="hh-new-btn" href="{{ route('reservations.create', ['modo' => 'ingreso']) }}">+ Ingreso presencial</a>
         <a class="hh-new-btn hh-alt-btn" href="{{ route('reservations.create') }}">+ Reserva</a>
         <a class="hh-new-btn hh-alt-btn" href="https://eboleta.sii.cl/emitir/" target="hh_sii_boleta" rel="noopener" data-sii-boleta title="Abre el SII en una ventana al lado del sistema">Emitir boleta</a>
+        <button type="button" id="hh-app-btn" class="hh-new-btn hh-alt-btn" style="cursor:pointer; font-family:inherit;" title="Instala el sistema como aplicación, sin barras del navegador, o lo pasa a pantalla completa">⛶ Pantalla completa</button>
         @auth
             @if (auth()->user()->isRecepcion() || auth()->user()->isAdministrador())
                 @include('partials.hh-sound')
@@ -211,6 +212,33 @@
         const win = window.open(link.href, 'hh_sii_boleta', 'width=' + width + ',height=' + height + ',left=' + Math.max(0, screen.availWidth - width) + ',top=0');
         if (win) win.focus();
     });
+</script>
+<script>
+    // Pantalla completa / aplicación instalada (sin pestañas ni barra de direcciones).
+    (function () {
+        if (!document.querySelector('link[rel="manifest"]')) {
+            var l = document.createElement('link'); l.rel = 'manifest'; l.href = '{{ asset('manifest-recepcion.webmanifest') }}'; document.head.appendChild(l);
+        }
+        var btn = document.getElementById('hh-app-btn'); if (!btn) return;
+        var installed = window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
+        var deferred = null;
+        window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; });
+        var ua = navigator.userAgent, mac = /Mac/.test(ua), safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg/.test(ua);
+        var keys = mac ? 'Ctrl + Cmd + F' : 'F11';
+        if (installed) btn.textContent = '⛶ Pantalla completa (' + keys + ')';
+        btn.addEventListener('click', function () {
+            if (installed) {
+                var el = document.documentElement;
+                if (document.fullscreenElement) { document.exitFullscreen(); return; }
+                if (el.requestFullscreen) el.requestFullscreen().catch(function () {});
+                return;
+            }
+            if (deferred) { deferred.prompt(); deferred = null; return; }
+            alert(safari
+                ? 'Para instalar el sistema como aplicación en Safari: menú Archivo → Añadir al Dock. Después ábrelo desde el Dock y pásalo a pantalla completa con ' + keys + '.'
+                : 'Para instalar el sistema como aplicación: en Chrome o Edge, menú ⋮ → Guardar y compartir → Instalar (o el ícono de instalar en la barra de direcciones). Después ábrelo desde el escritorio y pásalo a pantalla completa con ' + keys + '.');
+        });
+    })();
 </script>
 @include('partials.voucher-notice')
 @unless ($hhRound)
