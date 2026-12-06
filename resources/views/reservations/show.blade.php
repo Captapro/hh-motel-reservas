@@ -774,26 +774,6 @@
                         @csrf
                         <div class="addon-head"><b>Agregar al consumo</b></div>
 
-                        @if ($combos->isNotEmpty())
-                            <div id="addon-combos-block">
-                            <div class="addon-cat">Packs</div>
-                            <div class="addon-combos">
-                                @foreach ($combos as $combo)
-                                    <div class="addon-combo addon-tile-combo {{ $combo->isOutOfStock() ? 'out' : '' }}" data-name="{{ mb_strtolower($combo->name) }}">
-                                        <div class="addon-combo-name">{{ $combo->name }}</div>
-                                        <div class="addon-combo-items">{{ $combo->description ?: $combo->itemsLabel() }}</div>
-                                        <div class="addon-combo-price">${{ number_format($combo->price, 0, ',', '.') }}{!! $combo->isOutOfStock() ? ' <small>agotado</small>' : '' !!}</div>
-                                        <div class="qty">
-                                            <button type="button" class="q-minus" aria-label="Menos" @disabled($combo->isOutOfStock())>−</button>
-                                            <input type="number" name="combo_quantities[{{ $combo->id }}]" data-combo-id="{{ $combo->id }}" data-choices="{{ json_encode($combo->choicesSpec()) }}" value="0" min="0" max="{{ $combo->availableCount() !== null ? min(20, $combo->availableCount()) : 20 }}" data-price="{{ $combo->price }}" @disabled($combo->isOutOfStock())>
-                                            <button type="button" class="q-plus" aria-label="Más" @disabled($combo->isOutOfStock())>+</button>
-                                        </div>
-                                    </div>
-                                @endforeach
-                            </div>
-                            </div>
-                        @endif
-
                         @php
                             $catLabels = ['bebida' => 'Bebidas', 'snack' => 'Snacks', 'sexshop' => 'Sexshop', 'servicio' => 'Servicios', 'cortesia' => 'Cortesía'];
                             $productGroups = $products->sortBy(fn ($p) => [$p->isOutOfStock() ? 1 : 0, $p->display_order, $p->name])->groupBy(fn ($p) => $p->category ?: 'otros');
@@ -822,6 +802,26 @@
                                 <label class="addon-show-out"><input type="checkbox" id="addon-show-out"> Ver agotados ({{ $outCount }})</label>
                             @endif
                         </div>
+
+                        @if ($combos->isNotEmpty())
+                            <div id="addon-combos-block">
+                            <div class="addon-cat">Packs</div>
+                            <div class="addon-combos">
+                                @foreach ($combos as $combo)
+                                    <div class="addon-combo addon-tile-combo {{ $combo->isOutOfStock() ? 'out' : '' }}" data-name="{{ mb_strtolower($combo->name) }}">
+                                        <div class="addon-combo-name">{{ $combo->name }}</div>
+                                        <div class="addon-combo-items">{{ $combo->description ?: $combo->itemsLabel() }}</div>
+                                        <div class="addon-combo-price">${{ number_format($combo->price, 0, ',', '.') }}{!! $combo->isOutOfStock() ? ' <small>agotado</small>' : '' !!}</div>
+                                        <div class="qty">
+                                            <button type="button" class="q-minus" aria-label="Menos" @disabled($combo->isOutOfStock())>−</button>
+                                            <input type="number" name="combo_quantities[{{ $combo->id }}]" data-combo-id="{{ $combo->id }}" data-choices="{{ json_encode($combo->choicesSpec()) }}" value="0" min="0" max="{{ $combo->availableCount() !== null ? min(20, $combo->availableCount()) : 20 }}" data-price="{{ $combo->price }}" @disabled($combo->isOutOfStock())>
+                                            <button type="button" class="q-plus" aria-label="Más" @disabled($combo->isOutOfStock())>+</button>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                            </div>
+                        @endif
 
                         @foreach ($productGroups as $cat => $items)
                             <div class="addon-block" data-cat="{{ $cat }}">
