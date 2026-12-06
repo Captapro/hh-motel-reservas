@@ -162,6 +162,7 @@
                 <a href="{{ route('admin.coupons.index') }}" class="{{ request()->routeIs('admin.coupons.*') ? 'hh-active' : '' }}">Cupones</a>
                 <a href="{{ route('admin.short_stay.edit') }}" class="{{ request()->routeIs('admin.short_stay.*') ? 'hh-active' : '' }}">Estadía corta</a>
                 <a href="{{ route('admin.late_arrival.edit') }}" class="{{ request()->routeIs('admin.late_arrival.*') ? 'hh-active' : '' }}">Atrasos</a>
+                <a href="{{ route('admin.closing_extensions.index') }}" class="{{ request()->routeIs('admin.closing_extensions.*') ? 'hh-active' : '' }}">Horario especial</a>
             </span>
             <span class="hh-subnav-group">
                 <a href="{{ route('admin.products.index') }}" class="{{ request()->routeIs('admin.products.*') ? 'hh-active' : '' }}">Productos</a>

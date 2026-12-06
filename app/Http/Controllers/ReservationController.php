@@ -9,6 +9,7 @@ use App\Exceptions\RoomNotAvailableException;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingGuest;
+use App\Models\ClosingExtension;
 use App\Models\Combo;
 use App\Models\Coupon;
 use App\Models\Customer;
@@ -115,6 +116,10 @@ class ReservationController extends Controller
             'closesLabel' => $tariff ? TimeFormat::minutes((int) max(0, $now->diffInMinutes($tariff['closes_at'], false))) : null,
             'nextOpeningLabel' => $nextOpening ? TimeFormat::minutes((int) max(0, $now->diffInMinutes($nextOpening, false))) : null,
             'windows' => $windows,
+            'closingExtensions' => ClosingExtension::where('until_at', '>', now())
+                ->get(['from_at', 'until_at'])
+                ->map(fn (ClosingExtension $e) => ['from' => $e->from_at->valueOf(), 'until' => $e->until_at->valueOf()])
+                ->values(),
             'products' => $products,
             'combos' => $combos,
             'categoryDurations' => $this->durationsByCategorySlug(),

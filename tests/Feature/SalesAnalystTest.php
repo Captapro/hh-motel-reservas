@@ -47,6 +47,7 @@ class SalesAnalystTest extends TestCase
             '2026_08_18_120004_create_rate_rules_table.php',
             '2026_09_16_001000_add_extra_hour_price_to_rate_rules.php',
             '2026_08_18_120005_create_rate_rule_windows_table.php',
+            '2026_12_06_120000_create_closing_extensions_table.php',
             '2026_08_18_120006_create_rate_rule_prices_table.php',
             '2026_08_18_120007_create_calendar_overrides_table.php',
             '2026_08_18_120008_create_coupons_table.php',

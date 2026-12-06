@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\ConversationController;
 use App\Http\Controllers\Admin\GhlTestController;
 use App\Http\Controllers\Admin\HistoricalCustomersController;
 use App\Http\Controllers\Admin\HistoricalImportController;
+use App\Http\Controllers\Admin\ClosingExtensionController;
 use App\Http\Controllers\Admin\LateArrivalSettingController;
 use App\Http\Controllers\Admin\OfferController;
 use App\Http\Controllers\Admin\PastSaleController;
@@ -404,6 +405,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
 
         Route::get('/estadia-corta', [ShortStaySettingController::class, 'edit'])->name('short_stay.edit');
         Route::put('/estadia-corta', [ShortStaySettingController::class, 'update'])->name('short_stay.update');
+        Route::get('/horario-especial', [ClosingExtensionController::class, 'index'])->name('closing_extensions.index');
+        Route::post('/horario-especial', [ClosingExtensionController::class, 'store'])->name('closing_extensions.store');
+        Route::delete('/horario-especial/{closingExtension}', [ClosingExtensionController::class, 'destroy'])->name('closing_extensions.destroy');
         Route::get('/atrasos', [LateArrivalSettingController::class, 'edit'])->name('late_arrival.edit');
         Route::put('/atrasos', [LateArrivalSettingController::class, 'update'])->name('late_arrival.update');
         Route::get('/pantalla-tv', [TvScreenSettingController::class, 'edit'])->name('tv_screen.edit');

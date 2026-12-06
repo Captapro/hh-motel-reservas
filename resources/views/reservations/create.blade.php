@@ -1181,6 +1181,8 @@
         // el servidor, para avisar (y bloquear el envío) ANTES de mandar el
         // formulario, no solo después con el rechazo del backend.
         const HH_WINDOWS = @json($windows);
+        // Cierres extendidos por una vez (admin → Horario especial), en ms.
+        const HH_EXTENSIONS = @json($closingExtensions ?? []);
 
         function hhTimeToMinutes(hhmm) {
             const parts = hhmm.split(':');
@@ -1190,6 +1192,8 @@
         // Misma ventana que cubre un instante dado — espejo de
         // RateRuleResolver::findWindowCovering() en el backend.
         function hhFindWindowCovering(point) {
+            const ext = HH_EXTENSIONS.find((e) => point.getTime() >= e.from && point.getTime() < e.until);
+            if (ext) return { ext: true, until: ext.until };
             const weekday = point.getDay();
             const prevWeekday = (weekday + 6) % 7;
             const t = point.getHours() * 60 + point.getMinutes();
@@ -1208,6 +1212,7 @@
         // Hasta dónde llega la cobertura de esa ventana desde el punto actual —
         // espejo de RateRuleResolver::windowCoverageEnd().
         function hhWindowCoverageEnd(w, cursor) {
+            if (w.ext) return new Date(w.until);
             const sameDay = w.weekday === cursor.getDay();
             const end = new Date(cursor.getTime());
             const endMinutes = hhTimeToMinutes(w.end);

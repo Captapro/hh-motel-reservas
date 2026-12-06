@@ -3,6 +3,7 @@
 namespace App\Services\Pricing;
 
 use App\Models\CalendarOverride;
+use App\Models\ClosingExtension;
 use App\Models\RateRule;
 use App\Models\RateRuleWindow;
 use Carbon\Carbon;
@@ -43,12 +44,66 @@ class RateRuleResolver
     /** @return Collection<int, RateRule> */
     private function candidatesFor(string $date): Collection
     {
-        return $this->candidates[$date] ??= RateRule::with('windows')
+        return $this->candidates[$date] ??= $this->withExtensions(RateRule::with('windows')
             ->where('is_active', true)
             ->where(fn ($q) => $q->whereNull('valid_from')->orWhere('valid_from', '<=', $date))
             ->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>=', $date))
             ->orderByDesc('priority')
+            ->get(), $date);
+    }
+
+    /**
+     * Suma a cada tarifa las extensiones de cierre que tocan ese día, como
+     * ventanas extra: así el resto del cálculo (cubrir un rango, hasta cuándo
+     * llega la tarifa, estadía corta) las respeta sin saber que existen.
+     *
+     * @param  Collection<int, RateRule>  $rules
+     * @return Collection<int, RateRule>
+     */
+    private function withExtensions(Collection $rules, string $date): Collection
+    {
+        $day = Carbon::parse($date);
+        $extensions = ClosingExtension::where('from_at', '<', $day->copy()->addDay()->endOfDay())
+            ->where('until_at', '>', $day->copy()->startOfDay())
             ->get();
+
+        foreach ($extensions as $extension) {
+            $rule = $rules->firstWhere('id', $extension->rate_rule_id);
+            if (! $rule) {
+                continue;
+            }
+
+            $from = $extension->from_at->copy()->setTimezone(config('app.timezone'));
+            $until = $extension->until_at->copy()->setTimezone(config('app.timezone'));
+
+            $window = new RateRuleWindow([
+                'weekday' => $from->dayOfWeek,
+                'start_time' => $from->format('H:i:s'),
+                'end_time' => $until->format('H:i:s'),
+                'wraps_midnight' => $until->toDateString() !== $from->toDateString(),
+            ]);
+
+            $rule->setRelation('windows', $rule->windows->concat([$window])->values());
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Hasta cuándo atiende normalmente una tarifa el día dado (sin contar
+     * extensiones): el cierre de lo que está abierto a mediodía. Null si a
+     * mediodía esa tarifa no atiende.
+     */
+    public function regularClosingOn(RateRule $rule, Carbon $date): ?Carbon
+    {
+        $noon = $date->copy()->setTime(12, 0);
+        $rule->loadMissing('windows');
+
+        if (! $this->findWindowCovering($rule->windows, $noon)) {
+            return null;
+        }
+
+        return $this->closingTimeFor($rule, $noon);
     }
 
     public function resolve(Carbon $startsAt, Carbon $endsAt): ?RateRule
