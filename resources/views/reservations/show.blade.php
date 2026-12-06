@@ -120,8 +120,8 @@
         .addon-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:10px 0 4px; }
         .addon-tools input[type=search] { flex:1 1 220px; min-width:0; background:#111; border:1px solid #3a3a3a; color:#f1f1f1; padding:9px 12px; border-radius:8px; font-size:14px; }
         .addon-tools input[type=search]:focus { outline:none; border-color:#ff7918; }
-        .addon-chips { display:flex; flex-wrap:wrap; gap:8px; }
-        .addon-chips button { width:auto; margin:0; padding:11px 20px; border-radius:999px; background:#222; border:1px solid #3a3a3a; color:#ccc; font-size:15px; font-weight:600; cursor:pointer; }
+        .addon-chips { display:flex; flex-wrap:nowrap; gap:6px; overflow-x:auto; }
+        .addon-chips button { width:auto; margin:0; white-space:nowrap; padding:10px 16px; border-radius:999px; background:#222; border:1px solid #3a3a3a; color:#ccc; font-size:15px; font-weight:600; cursor:pointer; }
         .addon-chips button.on { background:#ff7918; border-color:#ff7918; color:#21170e; }
         .addon-show-out { display:flex; align-items:center; gap:6px; font-size:12.5px; color:#999; cursor:pointer; margin:0; }
         .addon-show-out input { width:auto; margin:0; }
@@ -775,7 +775,8 @@
                         <div class="addon-head"><b>Agregar al consumo</b></div>
 
                         @if ($combos->isNotEmpty())
-                            <div class="addon-cat">Combos</div>
+                            <div id="addon-combos-block">
+                            <div class="addon-cat">Packs</div>
                             <div class="addon-combos">
                                 @foreach ($combos as $combo)
                                     <div class="addon-combo addon-tile-combo {{ $combo->isOutOfStock() ? 'out' : '' }}" data-name="{{ mb_strtolower($combo->name) }}">
@@ -790,6 +791,7 @@
                                     </div>
                                 @endforeach
                             </div>
+                            </div>
                         @endif
 
                         @php
@@ -800,9 +802,19 @@
                         <div class="addon-tools">
                             <input type="search" id="addon-search" placeholder="🔍 Buscar producto…" autocomplete="off">
                             <div class="addon-chips" id="addon-chips">
-                                @php $defaultCat = $productGroups->has('bebida') ? 'bebida' : ''; @endphp
-                                @foreach ($productGroups->keys() as $cat)
-                                    <button type="button" data-cat="{{ $cat }}" @class(['on' => $cat === $defaultCat])>{{ $catLabels[$cat] ?? ucfirst($cat) }}</button>
+                                @php
+                                    $catIcons = ['bebestible' => '🥤', 'bebida' => '🥤', 'snack' => '🍿', 'sexshop' => '🎀', 'servicio' => '🛎️', 'cortesia' => '🎁'];
+                                    $catOrder = array_flip(['bebestible', 'bebida', 'snack', 'sexshop', 'servicio', 'cortesia', 'otro', 'otros']);
+                                    $normCat = fn ($c) => str_starts_with(mb_strtolower($c), 'beb') ? 'bebestible' : mb_strtolower($c);
+                                    $chipCats = $productGroups->keys()->sortBy(fn ($c) => $catOrder[$normCat($c)] ?? 50)->values();
+                                    $drinkCat = $chipCats->first(fn ($c) => $normCat($c) === 'bebestible');
+                                    $defaultCat = $combos->isNotEmpty() ? 'packs' : ($drinkCat ?? '');
+                                @endphp
+                                @if ($combos->isNotEmpty())
+                                    <button type="button" data-cat="packs" @class(['on' => $defaultCat === 'packs'])>📦 Packs</button>
+                                @endif
+                                @foreach ($chipCats as $cat)
+                                    <button type="button" data-cat="{{ $cat }}" @class(['on' => $cat === $defaultCat])>{{ $catIcons[$normCat($cat)] ?? '' }} {{ $catLabels[$cat] ?? ucfirst($cat) }}</button>
                                 @endforeach
                                 <button type="button" data-cat="" @class(['on' => $defaultCat === ''])>Todos</button>
                             </div>
@@ -1022,7 +1034,7 @@
             const search = document.getElementById('addon-search');
             const chips = document.getElementById('addon-chips');
             const showOut = document.getElementById('addon-show-out');
-            let cat = @json($productGroups->has('bebida') ? 'bebida' : '');
+            let cat = @json($defaultCat);
             function filter() {
                 const q = (search.value || '').trim().toLowerCase();
                 let visible = 0;
@@ -1036,7 +1048,11 @@
                     block.classList.toggle('hide', !any);
                     if (any) visible++;
                 });
-                form.querySelectorAll('.addon-combo').forEach((c) => c.classList.toggle('hide', !!cat || (q && !c.dataset.name.includes(q))));
+                const showCombos = !cat || cat === 'packs';
+                form.querySelectorAll('.addon-combo').forEach((c) => c.classList.toggle('hide', !showCombos || (q && !c.dataset.name.includes(q))));
+                const cb = document.getElementById('addon-combos-block');
+                if (cb) cb.hidden = !showCombos;
+                if (cat === 'packs') visible++;
                 document.getElementById('addon-empty').hidden = visible > 0;
             }
             search.addEventListener('input', filter);
