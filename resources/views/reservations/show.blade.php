@@ -120,8 +120,8 @@
         .addon-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:10px 0 4px; }
         .addon-tools input[type=search] { flex:1 1 220px; min-width:0; background:#111; border:1px solid #3a3a3a; color:#f1f1f1; padding:9px 12px; border-radius:8px; font-size:14px; }
         .addon-tools input[type=search]:focus { outline:none; border-color:#ff7918; }
-        .addon-chips { display:flex; flex-wrap:wrap; gap:6px; }
-        .addon-chips button { width:auto; margin:0; padding:6px 12px; border-radius:999px; background:#222; border:1px solid #3a3a3a; color:#bbb; font-size:12.5px; font-weight:600; cursor:pointer; }
+        .addon-chips { display:flex; flex-wrap:wrap; gap:8px; }
+        .addon-chips button { width:auto; margin:0; padding:11px 20px; border-radius:999px; background:#222; border:1px solid #3a3a3a; color:#ccc; font-size:15px; font-weight:600; cursor:pointer; }
         .addon-chips button.on { background:#ff7918; border-color:#ff7918; color:#21170e; }
         .addon-show-out { display:flex; align-items:center; gap:6px; font-size:12.5px; color:#999; cursor:pointer; margin:0; }
         .addon-show-out input { width:auto; margin:0; }
@@ -800,10 +800,11 @@
                         <div class="addon-tools">
                             <input type="search" id="addon-search" placeholder="🔍 Buscar producto…" autocomplete="off">
                             <div class="addon-chips" id="addon-chips">
-                                <button type="button" class="on" data-cat="">Todos</button>
+                                @php $defaultCat = $productGroups->has('bebida') ? 'bebida' : ''; @endphp
                                 @foreach ($productGroups->keys() as $cat)
-                                    <button type="button" data-cat="{{ $cat }}">{{ $catLabels[$cat] ?? ucfirst($cat) }}</button>
+                                    <button type="button" data-cat="{{ $cat }}" @class(['on' => $cat === $defaultCat])>{{ $catLabels[$cat] ?? ucfirst($cat) }}</button>
                                 @endforeach
+                                <button type="button" data-cat="" @class(['on' => $defaultCat === ''])>Todos</button>
                             </div>
                             @if ($outCount)
                                 <label class="addon-show-out"><input type="checkbox" id="addon-show-out"> Ver agotados ({{ $outCount }})</label>
@@ -1021,7 +1022,7 @@
             const search = document.getElementById('addon-search');
             const chips = document.getElementById('addon-chips');
             const showOut = document.getElementById('addon-show-out');
-            let cat = '';
+            let cat = @json($productGroups->has('bebida') ? 'bebida' : '');
             function filter() {
                 const q = (search.value || '').trim().toLowerCase();
                 let visible = 0;
