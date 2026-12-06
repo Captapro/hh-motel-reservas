@@ -230,7 +230,12 @@ class BookingCheckInController extends Controller
             $tz = 'America/Santiago';
             $given = Carbon::createFromFormat('H:i', (string) $request->input('real_arrival'), $tz);
             $real = now($tz)->setTime((int) $given->format('H'), (int) $given->format('i'), 0)->setTimezone(config('app.timezone'));
+            // El campo solo lleva hora: si esa hora de hoy aún no llega (por ejemplo
+            // las 19:25 pasada la medianoche), fue la de ayer.
             if ($real->gt(now())) {
+                $real = $real->subDay();
+            }
+            if ($real->gt(now()) || $real->lt(now()->subHours(24))) {
                 return back()->withInput()->withErrors(['booking' => 'La hora real de ingreso todavía no pasa.']);
             }
             $arrival = $real;
