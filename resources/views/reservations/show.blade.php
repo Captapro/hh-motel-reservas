@@ -1065,6 +1065,17 @@
             });
             if (showOut) showOut.addEventListener('change', () => { form.classList.toggle('show-out', showOut.checked); filter(); });
             filter();
+
+            // Al llegar desde «+ Consumo» del tablero, deja a la vista el buscador y
+            // los filtros (no el comienzo de la tarjeta, que son los ya pagados).
+            if (location.hash === '#consumo') {
+                const panel = document.getElementById('addon-panel');
+                if (panel) {
+                    const go = () => window.scrollTo({ top: panel.getBoundingClientRect().top + window.scrollY - 12 });
+                    go();
+                    window.addEventListener('load', go);
+                }
+            }
         })();
     </script>
 @include('partials.combo-choices')
