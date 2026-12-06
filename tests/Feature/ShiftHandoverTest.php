@@ -68,9 +68,11 @@ class ShiftHandoverTest extends TestCase
         $this->login();
 
         $this->get('/caja')->assertRedirect(route('shift.receive'));
-        // Viene lleno con el stock del sistema, y no se pide efectivo: va directo a la caja.
+        // El conteo viene en blanco (no muestra lo del sistema) y no se pide efectivo: va directo a la caja.
         $this->get('/turno/recibir')->assertOk()->assertSee('Cerveza')
-            ->assertDontSee('Caja chica')->assertSee('inputmode="numeric" value="10"', false);
+            ->assertDontSee('Caja chica')->assertSee('inputmode="numeric" value=""', false)->assertDontSee('value="10"', false);
+        // Sin contar no se puede aceptar el turno.
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => '']])->assertSessionHasErrors('counts.'.$this->beer->id);
 
         $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10]])
             ->assertRedirect(route('rooms.board'));
@@ -122,7 +124,7 @@ class ShiftHandoverTest extends TestCase
         $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10]]);
 
         // Al cerrar, los productos vienen con el stock del sistema para revisar más rápido.
-        $this->get('/turno/entregar')->assertOk()->assertSee('name="counts['.$this->beer->id.']" min="0" step="1" inputmode="numeric" value="10"', false);
+        $this->get('/turno/entregar')->assertOk()->assertSee('name="counts['.$this->beer->id.']" min="0" step="1" inputmode="numeric" value=""', false);
 
         $this->post('/turno/entregar', ['counts' => [$this->beer->id => 10]])
             ->assertRedirect(route('login'));
