@@ -1034,7 +1034,7 @@
             const search = document.getElementById('addon-search');
             const chips = document.getElementById('addon-chips');
             const showOut = document.getElementById('addon-show-out');
-            let cat = @json($defaultCat);
+            let cat = @json($defaultCat ?? '');
             function filter() {
                 const q = (search.value || '').trim().toLowerCase();
                 let visible = 0;
