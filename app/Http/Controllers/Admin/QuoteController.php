@@ -2,17 +2,22 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\InvalidCouponException;
 use App\Exceptions\PricingException;
 use App\Exceptions\RoomNotAvailableException;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Booking;
+use App\Models\Coupon;
 use App\Models\Customer;
 use App\Models\Quote;
 use App\Models\QuoteDraft;
 use App\Models\RateRulePrice;
 use App\Models\Room;
+use App\Services\Pricing\CouponValidator;
 use App\Services\Pricing\PriceCalculator;
+use App\Services\Pricing\PromotionResolver;
+use App\Support\CouponCode;
 use App\Services\Quotes\QuoteService;
 use App\Support\Phone;
 use Carbon\Carbon;
@@ -154,6 +159,77 @@ class QuoteController extends Controller
 
         return redirect()->route('admin.quotes.index')
             ->with('status', 'Cotización '.$quote->code.' creada por $'.number_format($quote->total(), 0, ',', '.').'. Copia el link y mándaselo al cliente.');
+    }
+
+    /**
+     * Vista previa: cómo verá el cliente la cotización, con precios, descuento y total reales,
+     * sin crearla ni retener nada. No revisa disponibilidad (eso lo hace «Crear cotización»).
+     */
+    public function preview(Request $request, PriceCalculator $prices, PromotionResolver $promotions, CouponValidator $validator): View
+    {
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'time' => ['required', 'date_format:H:i'],
+            'duration' => ['required', 'integer', 'min:30'],
+            'first_name' => ['nullable', 'string', 'max:60'],
+            'last_name' => ['nullable', 'string', 'max:60'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'email' => ['nullable', 'string', 'max:120'],
+            'hold_hours' => ['nullable', 'integer'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
+            'instructions' => ['nullable', 'string', 'max:1500'],
+            ...self::ITEM_RULES,
+            'rooms' => ['nullable', 'array', 'max:30'],
+            'rooms.*' => ['integer'],
+            'guests' => ['nullable', 'array'],
+        ]);
+        $startsAt = Carbon::parse($data['date'].' '.$data['time']);
+        $minutes = (int) $data['duration'];
+        $customer = filled($data['phone'] ?? null) ? Customer::where('phone_e164', Phone::toE164($data['phone']))->first() : null;
+        $code = filled($data['coupon_code'] ?? null) ? trim($data['coupon_code']) : null;
+
+        $rows = [];
+        $problems = [];
+        foreach (Room::with('category')->whereIn('id', $data['rooms'] ?? [])->orderBy('name')->get() as $room) {
+            $guests = max(1, (int) ($data['guests'][$room->id] ?? 2));
+            try {
+                $price = $prices->calculate($room, $startsAt, $startsAt->copy()->addMinutes($minutes), $minutes, $guests);
+            } catch (PricingException $e) {
+                $problems[] = $room->name.': '.$e->getMessage();
+
+                continue;
+            }
+            $original = (int) $price['price_original'] + (int) $price['extra_guests_fee'];
+            $discount = 0;
+            $label = null;
+            $offer = $promotions->bestFor($room, $startsAt, $minutes, $customer, $original, $guests, (int) $price['rate_rule']->extra_person_price);
+            if ($offer) {
+                $discount = (int) $offer['discount'];
+                $original = (int) $offer['price_original'];
+                $label = $offer['coupon']->label();
+            } elseif ($code) {
+                $coupon = CouponCode::find(Coupon::where('auto_apply', false), $code);
+                if (! $coupon) {
+                    $problems[] = 'El cupón «'.$code.'» no existe.';
+                    $code = null;
+                } else {
+                    try {
+                        $discount = $validator->validate($coupon, $room, $startsAt, $minutes, $customer, $original);
+                        $label = $coupon->label();
+                    } catch (InvalidCouponException $e) {
+                        $problems[] = $room->name.': '.$e->getMessage();
+                    }
+                }
+            }
+            $rows[] = ['room' => $room, 'guests' => $guests, 'original' => $original, 'discount' => $discount, 'label' => $label, 'final' => max(0, $original - $discount), 'extra_fee' => (int) $price['extra_guests_fee']];
+        }
+        $items = $this->items($data['items'] ?? []);
+
+        return view('admin.quotes.preview', [
+            'data' => $data, 'startsAt' => $startsAt, 'minutes' => $minutes, 'rows' => $rows, 'items' => $items, 'problems' => array_values(array_unique($problems)),
+            'total' => (int) collect($rows)->sum('final') + (int) collect($items)->sum(fn ($i) => $i['quantity'] * $i['unit_price']),
+        ]);
     }
 
     /** Guarda el formulario tal como está, sin crear reservas ni retener Playrooms. */

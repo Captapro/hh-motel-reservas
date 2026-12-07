@@ -226,6 +226,7 @@
         <textarea id="c-instructions" name="instructions" rows="5" maxlength="1500">{{ $val('instructions', \App\Models\Quote::DEFAULT_INSTRUCTIONS) }}</textarea>
         <p>
             <button type="submit" class="btn">Crear cotización</button>
+            <button type="submit" class="btn secondary" formaction="{{ route('admin.quotes.preview') }}" formtarget="_blank" formnovalidate>👁 Vista previa</button>
             <button type="submit" class="btn secondary" name="action" value="draft" formnovalidate>Guardar borrador</button>
         </p>
     </div>

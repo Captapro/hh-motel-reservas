@@ -145,6 +145,24 @@ class QuoteTest extends TestCase
         $this->get(route('admin.quotes.index'))->assertOk()->assertSee('Ver / editar mensaje')->assertSee('Copiar mensaje');
     }
 
+    public function test_the_preview_shows_the_discounted_total_without_creating_anything(): void
+    {
+        \App\Models\Coupon::create(['code' => 'DALMORE15', 'internal_name' => 'Dalmore', 'is_active' => true, 'discount_type' => 'percentage', 'discount_value' => 15]);
+
+        $this->post(route('admin.quotes.preview'), [
+            'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180, 'first_name' => 'Grupo', 'phone' => '911112222',
+            'rooms' => [$this->rooms[0]->id], 'guests' => [$this->rooms[0]->id => 2], 'coupon_code' => 'DALMORE15', 'notes' => 'Gracias por elegirnos',
+        ])->assertOk()->assertSee('Vista previa')->assertSee('Playroom GO 101')->assertSee('$17.000')->assertSee('Gracias por elegirnos');
+
+        $this->post(route('admin.quotes.preview'), [
+            'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180,
+            'rooms' => [$this->rooms[0]->id], 'coupon_code' => 'NOEXISTE',
+        ])->assertOk()->assertSee('no existe');
+
+        $this->assertSame(0, Quote::count());
+        $this->assertSame(0, \App\Models\Booking::count());
+    }
+
     public function test_if_one_playroom_is_taken_nothing_is_held(): void
     {
         $this->createQuote(['rooms' => [$this->rooms[2]->id]]);

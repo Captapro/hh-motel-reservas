@@ -482,6 +482,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
     Route::middleware('role:administrador')->group(function () {
         Route::get('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'index'])->name('quotes.index');
         Route::post('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'store'])->name('quotes.store');
+        Route::post('/cotizaciones/vista-previa', [App\Http\Controllers\Admin\QuoteController::class, 'preview'])->name('quotes.preview');
         Route::delete('/cotizaciones/{quote}', [App\Http\Controllers\Admin\QuoteController::class, 'destroy'])->name('quotes.destroy');
         Route::put('/cotizaciones/{quote}/contacto', [App\Http\Controllers\Admin\QuoteController::class, 'contact'])->name('quotes.contact');
         Route::put('/cotizaciones/{quote}/notas', [App\Http\Controllers\Admin\QuoteController::class, 'notes'])->name('quotes.notes');
