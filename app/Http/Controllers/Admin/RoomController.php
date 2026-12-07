@@ -74,7 +74,7 @@ class RoomController extends Controller
         $pdf = Pdf::loadView('admin.rooms.qr-cards-pdf', ['cards' => $cards, 'single' => $single, 'w' => $w, 'h' => $h, 'nameSize' => 17, 'logo' => public_path('images/hh-logo-card.png')]);
 
         return $single
-            ? $pdf->setPaper([0, 0, ($w + 5) * 72 / 25.4, ($h + 5) * 72 / 25.4])
+            ? $pdf->setPaper([0, 0, ($w + 6) * 72 / 25.4, ($h + 6) * 72 / 25.4])
             : $pdf->setPaper('a4');
     }
 

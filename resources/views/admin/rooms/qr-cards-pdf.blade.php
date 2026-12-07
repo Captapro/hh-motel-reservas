@@ -8,10 +8,10 @@
     table.sheet { border-collapse:separate; border-spacing:{{ $single ? '0' : '2.5mm' }}; margin:0 auto; }
     td.slot { padding:0; vertical-align:top; }
     /* Marco de corte: línea punteada por donde se corta, a 2 mm por fuera de la tarjeta. */
-    .cut { width:{{ $w + 4 }}mm; height:{{ $h + 4 }}mm; border:0.25mm dashed #8a8a8a; }
+    .cut { padding:2mm; width:{{ $w }}mm; height:{{ $h }}mm; border:0.25mm dashed #8a8a8a; overflow:hidden; page-break-inside:avoid; }
     /* Marco de tarjeta: el borde naranja con las puntas redondeadas. */
-    .card { width:{{ $w }}mm; height:{{ $h }}mm; margin:2mm; border:0.8mm solid #ff7918; border-radius:4mm; text-align:center; position:relative; }
-    .inner { margin:2.2mm; border:0.25mm solid #f4c9a3; border-radius:2.6mm; height:{{ $h - 2 * 0.8 - 2 * 2.2 - 0.5 }}mm; }
+    .card { width:{{ $w - 1.6 }}mm; height:{{ $h - 1.6 }}mm; margin:0; border:0.8mm solid #ff7918; border-radius:4mm; text-align:center; position:relative; }
+    .inner { margin:2.2mm; border:0.25mm solid #f4c9a3; border-radius:2.6mm; height:{{ $h - 2 * 0.8 - 2 * 2.2 - 0.5 - 1.6 }}mm; }
     .name { font-weight:bold; letter-spacing:.2mm; padding:5.5mm 1.5mm 0; height:10mm; line-height:1.1; }
     .name.long { font-size:12.5pt; padding-top:4.5mm; }
     .name.short { font-size:{{ $nameSize }}pt; }
