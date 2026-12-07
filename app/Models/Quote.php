@@ -74,23 +74,23 @@ class Quote extends Model
         $rooms = $this->bookings->map(fn (Booking $b) => $b->room?->name)->filter()->implode(', ');
         $saved = (int) $this->bookings->sum(fn (Booking $b) => max(0, $b->price_original - $b->price_final));
 
-        $lines = ['Hola'.($first !== '' ? ' '.$first : '').' 👋, te enviamos tu cotización '.$this->code.' de HH Motel.'];
+        $lines = ['Hola'.($first !== '' ? ' '.$first : '').', te enviamos tu cotización '.$this->code.' de HH Motel.'];
         if ($when) {
-            $lines[] = '📅 '.$when->locale('es')->isoFormat('dddd D [de] MMMM').' a las '.$when->format('H:i');
+            $lines[] = 'Fecha: '.$when->locale('es')->isoFormat('dddd D [de] MMMM').' a las '.$when->format('H:i');
         }
         if ($rooms !== '') {
-            $lines[] = '🛏️ '.$rooms;
+            $lines[] = 'Playrooms: '.$rooms;
         }
         foreach ($this->lines() as $line) {
-            $lines[] = '• '.$line['description'];
+            $lines[] = '- '.$line['description'];
         }
         if ($saved > 0) {
-            $lines[] = '🏷️ Descuento aplicado: '.$money($saved);
+            $lines[] = 'Descuento aplicado: '.$money($saved);
         }
-        $lines[] = '💳 Total a pagar: '.$money($this->total());
+        $lines[] = 'Total a pagar: '.$money($this->total());
         $lines[] = 'Revísala y paga aquí: '.$url;
         if ($this->expires_at) {
-            $lines[] = '⏳ Vigente hasta el '.$this->expires_at->timezone('America/Santiago')->format('d/m H:i').'.';
+            $lines[] = 'Vigente hasta el '.$this->expires_at->timezone('America/Santiago')->format('d/m H:i').'.';
         }
 
         return implode("\n", $lines);
