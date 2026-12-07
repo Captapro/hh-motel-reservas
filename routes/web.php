@@ -259,6 +259,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::post('/caja-turnos/{handover}/revisada', [ShiftHandoverController::class, 'review'])->middleware('role:administrador')->name('cash.shifts.review');
     Route::get('/aseo/semana/{date?}', [AseoSummaryController::class, 'week'])->name('aseo.week');
     Route::get('/aseo/mes/{date?}', [AseoSummaryController::class, 'month'])->name('aseo.month');
+    Route::get('/aseo/rendimiento', [App\Http\Controllers\AseoPerformanceController::class, 'index'])->name('aseo.performance');
     Route::get('/aseo/cierre/{date?}', [RoomClosingController::class, 'show'])->name('aseo.closing');
     Route::get('/aseo/{date?}', [DailyAseoController::class, 'show'])->name('aseo.daily');
 

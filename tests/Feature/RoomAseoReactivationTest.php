@@ -399,6 +399,19 @@ class RoomAseoReactivationTest extends TestCase
             ->assertSee(route('rooms.inspections.photo', [$insp, 0]), false);
     }
 
+    public function test_aseo_performance_shows_counts_and_average_by_category(): void
+    {
+        $ana = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
+        foreach ([20, 40] as $m) {
+            RoomCleaning::create(['room_id' => $this->room->id, 'staff_id' => $ana->id, 'started_at' => now()->subMinutes($m + 5), 'finished_at' => now()->subMinutes(5)]);
+        }
+
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))
+            ->get(route('aseo.performance', ['periodo' => 'hoy']))
+            ->assertOk()->assertSee('Rendimiento de aseo')->assertSee('Por categoría')
+            ->assertSee('Ana Mucama')->assertSee('30 min');
+    }
+
     public function test_host_creates_a_pin_and_it_only_opens_the_round(): void
     {
         $host = User::factory()->create(['role' => 'recepcion', 'name' => 'Ana Anfitriona']);

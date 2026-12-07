@@ -1,6 +1,7 @@
 @php
     $tabs = [
         ['aseo.daily', ['aseo.daily', 'aseo.week', 'aseo.month'], 'Aseo del día'],
+        ['aseo.performance', 'aseo.performance', 'Rendimiento'],
         ['aseo.closing', 'aseo.closing', 'Cierre de Playrooms'],
         ['shift_round.index', 'shift_round.*', 'Ronda de turno'],
         ['mucamas.activity', 'mucamas.activity*', 'Mucamas en turno'],
