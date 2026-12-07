@@ -412,6 +412,19 @@ class RoomAseoReactivationTest extends TestCase
             ->assertSee('Ana Mucama')->assertSee('30 min');
     }
 
+    public function test_qr_cards_page_and_pdfs_work_without_a_download_label(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+
+        $this->get(route('admin.rooms.qr_sheet'))->assertOk()->assertSee('GO 101')->assertDontSee('Descargar')
+            ->assertSee(route('admin.rooms.qr_card_pdf', $this->room), false);
+        $this->get(route('admin.rooms.qr_cards_pdf'))->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->get(route('admin.rooms.qr_card_pdf', $this->room))->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        $plus = RoomCategory::create(['name' => 'PLUS', 'display_order' => 4]);
+        $this->assertSame('PLUS 210', (new \App\Services\Rooms\QrCardService)->label(Room::create(['room_category_id' => $plus->id, 'name' => '210', 'operational_status' => 'activa'])->load('category')));
+    }
+
     public function test_host_creates_a_pin_and_it_only_opens_the_round(): void
     {
         $host = User::factory()->create(['role' => 'recepcion', 'name' => 'Ana Anfitriona']);

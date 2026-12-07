@@ -7,6 +7,8 @@ use App\Models\AuditLog;
 use App\Models\FurnitureCategory;
 use App\Models\Room;
 use App\Models\RoomCategory;
+use App\Services\Rooms\QrCardService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +40,38 @@ class RoomController extends Controller
             ->sortBy(fn (Room $room) => sprintf('%03d-%s', $room->category->display_order, $room->name))
             ->values();
 
-        return view('admin.rooms.qr-sheet', ['rooms' => $rooms]);
+        return view('admin.rooms.qr-sheet', ['rooms' => $rooms, 'labels' => new QrCardService]);
+    }
+
+
+    /** PDF con todas las tarjetas (9 por hoja A4), listo para mandar a imprimir. */
+    public function qrCardsPdf(QrCardService $cards)
+    {
+        $rooms = Room::with('category')->get()
+            ->sortBy(fn (Room $room) => sprintf('%03d-%s', $room->category->display_order, $room->name))
+            ->values();
+
+        return $this->cardsPdf($cards->allCards($rooms), false)->download('HH-Tarjetas-QR-Playrooms.pdf');
+    }
+
+    /** PDF de una sola tarjeta (del Playroom indicado). */
+    public function qrCardPdf(Room $room, QrCardService $cards)
+    {
+        $room->loadMissing('category');
+
+        return $this->cardsPdf([$cards->roomCard($room)], true)->stream('HH-Tarjeta-QR-'.str_replace(' ', '-', $cards->label($room)).'.pdf');
+    }
+
+    private function cardsPdf(array $cards, bool $single)
+    {
+        $w = QrCardService::CARD_W_MM;
+        $h = QrCardService::CARD_H_MM;
+        // Una hoja: 3 columnas × 3 filas de tarjetas con su marco de corte.
+        $pdf = Pdf::loadView('admin.rooms.qr-cards-pdf', ['cards' => $cards, 'single' => $single, 'w' => $w, 'h' => $h, 'nameSize' => 17, 'logo' => public_path('images/hh-logo-card.png')]);
+
+        return $single
+            ? $pdf->setPaper([0, 0, ($w + 5) * 72 / 25.4, ($h + 5) * 72 / 25.4])
+            : $pdf->setPaper('a4');
     }
 
     public function create(): View
