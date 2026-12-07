@@ -3,7 +3,8 @@
            1500px pegada a la izquierda, dejando un hueco enorme en
            monitores anchos). auto-fit reparte 2, 3 o más columnas según
            el espacio real en vez de un 50%/50% fijo. */
-        .wrap { max-width:1700px !important; margin:0 auto !important; }
+        .wrap { max-width:none !important; width:100% !important; margin:0 !important; }
+        @media (min-width:2200px) { .an-grid { grid-template-columns:repeat(4, minmax(0, 1fr)); } }
         .wrap > .flt, .wrap > .proj, .wrap > .kpis { grid-column:auto; }
         /* Secciones con título y tarjetas parejas: se lee de arriba hacia abajo (cuándo, qué, cómo se cobra). */
         .an-title { display:flex; align-items:center; gap:12px; margin:26px 0 12px; font-size:12px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:#9a9a9a; }
