@@ -380,15 +380,23 @@
             const end = String(Math.floor(total / 60) % 24).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
             out.textContent = 'Llegan a las ' + t.value + ' y salen a las ' + end + (total >= 1440 ? ' (del día siguiente)' : '') + ' · ' + d.options[d.selectedIndex].text;
         };
-        // La cotización se arma con la fecha/hora/duración con que se buscó: si cambian, hay que volver a buscar.
+        // Si ya hay una cotización armada y cambias fecha, hora o duración, se guarda lo escrito como borrador
+        // y se recalculan los Playrooms, precios y detalles con el horario nuevo.
         const dt = document.getElementById('q-date'), form = document.getElementById('quote-form');
         const searched = form ? { date: form.querySelector('[name=date]').value, time: form.querySelector('[name=time]').value, duration: form.querySelector('[name=duration]').value } : null;
+        let busy = false;
         const guard = () => {
             show();
-            if (!form) return;
-            const stale = dt.value !== searched.date || t.value !== searched.time || d.value !== searched.duration;
-            form.querySelectorAll('button[type=submit]').forEach((b) => { b.disabled = stale; });
-            if (stale) out.textContent += ' — cambiaste el horario: pulsa «Ver Playrooms libres» para actualizar antes de crear la cotización.';
+            if (!form || busy || !t.value || !dt.value) return;
+            if (dt.value === searched.date && t.value === searched.time && d.value === searched.duration) return;
+            busy = true;
+            form.querySelector('[name=date]').value = dt.value;
+            form.querySelector('[name=time]').value = t.value;
+            form.querySelector('[name=duration]').value = d.value;
+            const act = document.createElement('input'); act.type = 'hidden'; act.name = 'action'; act.value = 'draft'; form.appendChild(act);
+            form.noValidate = true;
+            out.textContent = 'Actualizando precios y detalles con el horario nuevo…';
+            form.submit();
         };
         t.addEventListener('change', guard); d.addEventListener('change', guard); dt.addEventListener('change', guard); show();
     })();
