@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Cierre extendido por una vez: la tarifa sigue atendiendo desde su cierre
  * normal (from_at) hasta until_at. Se apaga sola al pasar la hora.
  */
-#[Fillable(['rate_rule_id', 'from_at', 'until_at', 'reason', 'created_by'])]
+#[Fillable(['rate_rule_id', 'from_at', 'until_at', 'reason', 'kind', 'created_by'])]
 class ClosingExtension extends Model
 {
     protected function casts(): array

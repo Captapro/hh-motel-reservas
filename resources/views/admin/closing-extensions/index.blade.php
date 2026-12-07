@@ -51,16 +51,54 @@
     </div>
 
     <div class="card" style="margin-bottom:18px;">
+        <strong>Cobrar otra tarifa por un horario</strong>
+        <p class="hint" style="margin:6px 0 0;">Por ejemplo, cobrar HOT un lunes. Las estadías que arranquen dentro de ese horario se cobran con los precios de esa tarifa. Lo ya reservado no cambia.</p>
+        <form method="POST" action="{{ route('admin.closing_extensions.store') }}" style="margin-top:12px;">
+            @csrf
+            <input type="hidden" name="modo" value="tarifa">
+            <div class="row2">
+                <div>
+                    <label>Tarifa a cobrar</label>
+                    <select name="rate_rule_id" required>
+                        @foreach ($rules as $rule)
+                            <option value="{{ $rule->id }}" @selected((int) old('rate_rule_id', $rule->name === 'HOT' ? $rule->id : 0) === $rule->id)>{{ $rule->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label>Motivo (opcional)</label>
+                    <input type="text" name="reason" maxlength="160" value="{{ old('reason') }}" placeholder="Ej.: puente festivo">
+                </div>
+            </div>
+            <div class="row2" style="margin-top:12px;">
+                <div>
+                    <label>Desde</label>
+                    <input type="datetime-local" name="from_at" value="{{ old('from_at', now()->setTime(10, 30)->format('Y-m-d\TH:i')) }}" required>
+                </div>
+                <div>
+                    <label>Hasta</label>
+                    <input type="datetime-local" name="until_at" value="{{ old('until_at', now()->addDays(2)->setTime(3, 0)->format('Y-m-d\TH:i')) }}" required>
+                    <div class="hint">Hasta 72 horas seguidas (sirve para feriados).</div>
+                </div>
+            </div>
+            <div class="actions" style="margin-top:16px;">
+                <button class="btn" type="submit">Cobrar esta tarifa</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
         <strong>Extensiones vigentes y próximas</strong>
         @if ($upcoming->isEmpty())
             <p class="sub" style="margin-top:10px;">No hay ninguna: rige el horario normal.</p>
         @else
             <table class="ce-table">
-                <thead><tr><th>Tarifa</th><th>Cierre normal</th><th>Atiende hasta</th><th>Motivo</th><th></th></tr></thead>
+                <thead><tr><th>Tarifa</th><th>Qué hace</th><th>Desde</th><th>Hasta</th><th>Motivo</th><th></th></tr></thead>
                 <tbody>
                     @foreach ($upcoming as $ext)
                         <tr>
                             <td>{{ $ext->rateRule?->name }}</td>
+                            <td>{{ ($ext->kind ?? 'cierre') === 'tarifa' ? 'Cobra esta tarifa' : 'Extiende el cierre' }}</td>
                             <td>{{ $ext->from_at->format('d-m H:i') }}</td>
                             <td><strong>{{ $ext->until_at->format('d-m H:i') }}</strong></td>
                             <td>{{ $ext->reason }}</td>

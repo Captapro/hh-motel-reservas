@@ -76,14 +76,23 @@ class RateRuleResolver
             $from = $extension->from_at->copy()->setTimezone(config('app.timezone'));
             $until = $extension->until_at->copy()->setTimezone(config('app.timezone'));
 
-            $window = new RateRuleWindow([
-                'weekday' => $from->dayOfWeek,
-                'start_time' => $from->format('H:i:s'),
-                'end_time' => $until->format('H:i:s'),
-                'wraps_midnight' => $until->toDateString() !== $from->toDateString(),
-            ]);
+            // Un tramo por día: así una extensión de más de 24 horas (por ejemplo un
+            // feriado) también queda cubierta de punta a punta.
+            $segments = [];
+            $cursor = $from->copy();
+            while ($cursor->lt($until)) {
+                $nextMidnight = $cursor->copy()->addDay()->startOfDay();
+                $segmentEnd = $until->lt($nextMidnight) ? $until->copy() : $nextMidnight;
+                $segments[] = new RateRuleWindow([
+                    'weekday' => $cursor->dayOfWeek,
+                    'start_time' => $cursor->format('H:i:s'),
+                    'end_time' => $segmentEnd->format('H:i:s'),
+                    'wraps_midnight' => $segmentEnd->eq($nextMidnight),
+                ]);
+                $cursor = $segmentEnd;
+            }
 
-            $rule->setRelation('windows', $rule->windows->concat([$window])->values());
+            $rule->setRelation('windows', $rule->windows->concat($segments)->values());
         }
 
         return $rules;

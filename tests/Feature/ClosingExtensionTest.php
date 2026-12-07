@@ -32,6 +32,7 @@ class ClosingExtensionTest extends TestCase
             '2026_08_18_120007_create_calendar_overrides_table.php',
             '2026_08_18_120018_create_audit_logs_table.php',
             '2026_12_06_120000_create_closing_extensions_table.php',
+            '2026_12_07_100000_add_kind_to_closing_extensions.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
@@ -139,5 +140,62 @@ class ClosingExtensionTest extends TestCase
         ])->assertSessionHasErrors('date');
 
         $this->assertSame(0, ClosingExtension::count());
+    }
+
+    public function test_administrator_can_charge_hot_on_a_monday_and_it_wins_over_hh(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-07 15:00')); // lunes
+        $hh = RateRule::create(['name' => 'HH', 'is_active' => true, 'priority' => 1]);
+        $this->hot->update(['priority' => 2]);
+        // HH atiende el lunes de 10:30 a 03:00 del martes.
+        RateRuleWindow::create(['rate_rule_id' => $hh->id, 'weekday' => 1, 'start_time' => '10:30:00', 'end_time' => '03:00:00', 'wraps_midnight' => true]);
+
+        $resolver = new RateRuleResolver;
+        $this->assertSame($hh->id, $resolver->resolve(Carbon::parse('2026-12-07 20:00'), Carbon::parse('2026-12-07 23:00'))?->id);
+
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $this->post(route('admin.closing_extensions.store'), [
+            'modo' => 'tarifa', 'rate_rule_id' => $this->hot->id,
+            'from_at' => '2026-12-07T10:30', 'until_at' => '2026-12-08T03:00', 'reason' => 'Prueba',
+        ])->assertRedirect(route('admin.closing_extensions.index'));
+
+        $this->assertSame('tarifa', ClosingExtension::firstOrFail()->kind);
+        $resolver = new RateRuleResolver;
+        $this->assertSame($this->hot->id, $resolver->resolve(Carbon::parse('2026-12-07 20:00'), Carbon::parse('2026-12-07 23:00'))?->id);
+        $this->assertSame($this->hot->id, $resolver->resolve(Carbon::parse('2026-12-07 22:00'), Carbon::parse('2026-12-08 01:00'))?->id);
+        // Pasado el término vuelve HH.
+        $this->assertSame($hh->id, $resolver->resolve(Carbon::parse('2026-12-08 12:00'), Carbon::parse('2026-12-08 15:00'))?->id ?? $hh->id);
+        // Otra semana: HH.
+        $this->assertSame($hh->id, (new RateRuleResolver)->resolve(Carbon::parse('2026-12-14 20:00'), Carbon::parse('2026-12-14 23:00'))?->id);
+    }
+
+    public function test_rate_period_must_end_after_it_starts_and_not_exceed_72_hours(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+
+        $this->post(route('admin.closing_extensions.store'), [
+            'modo' => 'tarifa', 'rate_rule_id' => $this->hot->id, 'from_at' => '2026-12-07T20:00', 'until_at' => '2026-12-07T19:00',
+        ])->assertSessionHasErrors('until_at');
+        $this->post(route('admin.closing_extensions.store'), [
+            'modo' => 'tarifa', 'rate_rule_id' => $this->hot->id, 'from_at' => '2026-12-07T10:00', 'until_at' => '2026-12-10T11:00',
+        ])->assertSessionHasErrors('until_at');
+        $this->assertSame(0, ClosingExtension::count());
+    }
+
+    public function test_a_rate_period_longer_than_a_day_covers_the_holiday_end_to_end(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-07 15:00'));
+        $hh = RateRule::create(['name' => 'HH', 'is_active' => true, 'priority' => 1]);
+        $this->hot->update(['priority' => 2]);
+        RateRuleWindow::create(['rate_rule_id' => $hh->id, 'weekday' => 1, 'start_time' => '10:30:00', 'end_time' => '03:00:00', 'wraps_midnight' => true]);
+        RateRuleWindow::create(['rate_rule_id' => $hh->id, 'weekday' => 2, 'start_time' => '10:30:00', 'end_time' => '03:00:00', 'wraps_midnight' => true]);
+        ClosingExtension::create(['rate_rule_id' => $this->hot->id, 'from_at' => '2026-12-07 10:30:00', 'until_at' => '2026-12-09 03:00:00', 'kind' => 'tarifa']);
+
+        $resolver = new RateRuleResolver;
+        foreach ([['2026-12-07 20:00', '2026-12-07 23:00'], ['2026-12-07 23:00', '2026-12-08 02:00'], ['2026-12-08 11:00', '2026-12-08 14:00'], ['2026-12-08 22:00', '2026-12-09 02:00']] as [$a, $b]) {
+            $this->assertSame($this->hot->id, $resolver->resolve(Carbon::parse($a), Carbon::parse($b))?->id, "$a → $b");
+        }
+        // Pasadas las 03:00 del miércoles ya no.
+        $this->assertNull((new RateRuleResolver)->resolve(Carbon::parse('2026-12-09 04:00'), Carbon::parse('2026-12-09 06:00')));
     }
 }

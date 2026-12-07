@@ -34,6 +34,10 @@ class ClosingExtensionController extends Controller
 
     public function store(Request $request, RateRuleResolver $rates): RedirectResponse
     {
+        if ($request->input('modo') === 'tarifa') {
+            return $this->storeRate($request);
+        }
+
         $data = $request->validate([
             'rate_rule_id' => ['required', 'exists:rate_rules,id'],
             'date' => ['required', 'date'],
@@ -77,6 +81,48 @@ class ClosingExtensionController extends Controller
 
         return redirect()->route('admin.closing_extensions.index')
             ->with('status', "Cierre extendido: {$rule->name} atiende hasta ".$until->format('d-m H:i').' (cierre normal '.$from->format('H:i').').');
+    }
+
+    /** Cobrar una tarifa en un horario elegido (ej.: tarifa HOT un lunes), sin tocar sus horarios fijos. */
+    private function storeRate(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'rate_rule_id' => ['required', 'exists:rate_rules,id'],
+            'from_at' => ['required', 'date'],
+            'until_at' => ['required', 'date'],
+            'reason' => ['nullable', 'string', 'max:160'],
+        ]);
+
+        $tz = config('app.timezone');
+        $rule = RateRule::findOrFail($data['rate_rule_id']);
+        $from = Carbon::parse($data['from_at'], $tz);
+        $until = Carbon::parse($data['until_at'], $tz);
+
+        if ($until->lte($from)) {
+            return back()->withInput()->withErrors(['until_at' => 'El término tiene que ser después del inicio.']);
+        }
+        if ($until->gt($from->copy()->addHours(72))) {
+            return back()->withInput()->withErrors(['until_at' => 'Se puede aplicar hasta 72 horas seguidas.']);
+        }
+        if ($until->lte(now())) {
+            return back()->withInput()->withErrors(['until_at' => 'Ese horario ya pasó.']);
+        }
+        if (ClosingExtension::where('rate_rule_id', $rule->id)->where('from_at', '<', $until)->where('until_at', '>', $from)->exists()) {
+            return back()->withInput()->withErrors(['from_at' => 'Ya hay una extensión de esa tarifa que se cruza con ese horario. Quítala primero.']);
+        }
+
+        $extension = ClosingExtension::create([
+            'rate_rule_id' => $rule->id,
+            'from_at' => $from,
+            'until_at' => $until,
+            'reason' => $data['reason'] ?? null,
+            'kind' => 'tarifa',
+            'created_by' => auth()->id(),
+        ]);
+        AuditLog::record(auth()->id(), 'cierre.tarifa_especial', 'ClosingExtension', $extension->id, null, $extension->toArray());
+
+        return redirect()->route('admin.closing_extensions.index')
+            ->with('status', "Se cobra la tarifa {$rule->name} desde ".$from->format('d-m H:i').' hasta '.$until->format('d-m H:i').'.');
     }
 
     public function destroy(ClosingExtension $closingExtension): RedirectResponse
