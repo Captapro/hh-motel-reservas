@@ -384,6 +384,21 @@ class RoomAseoReactivationTest extends TestCase
             ->assertOk()->assertSeeInOrder(['ocupadas', 'Ocupadas', 'Próximas a llegar', 'GO 102', 'Urgente', 'En aseo', 'Por revisar']);
     }
 
+    public function test_round_shows_inspection_detail_with_failures_notes_and_photos(): void
+    {
+        $insp = \App\Models\RoomInspection::create([
+            'room_id' => $this->room->id, 'inspected_by' => 'Ana', 'shift' => 'Noche',
+            'checklist' => ['toallas' => 'ok', 'luces' => 'falla', 'furniture' => []],
+            'needs_maintenance' => true, 'notes' => 'Ducha con fuga', 'defects' => 'Luz del baño quemada',
+            'photos' => ['inspections/x.jpg'],
+        ]);
+
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('shift_round.index'))
+            ->assertOk()->assertSee('Ya revisadas hoy')->assertSee('con falla')
+            ->assertSee('Luces')->assertSee('Ducha con fuga')->assertSee('Luz del baño quemada')
+            ->assertSee(route('rooms.inspections.photo', [$insp, 0]), false);
+    }
+
     public function test_host_creates_a_pin_and_it_only_opens_the_round(): void
     {
         $host = User::factory()->create(['role' => 'recepcion', 'name' => 'Ana Anfitriona']);

@@ -36,7 +36,7 @@ class ShiftRoundController extends Controller
             'upcoming' => $upcoming,
             'pending' => $rooms->reject($reviewed)->whereNotIn('id', $upcomingIds)->values(),
             'pendingTotal' => $rooms->reject($reviewed)->count(),
-            'done' => $rooms->filter($reviewed)->values(),
+            'done' => $rooms->filter($reviewed)->each->loadMissing('furniture')->values(),
             'total' => $rooms->count(),
             'aseo' => $groups['aseo']->sortBy($byArrival)->values(),
             'occupied' => $groups['occupied'],

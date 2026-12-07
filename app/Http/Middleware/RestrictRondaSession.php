@@ -20,6 +20,7 @@ class RestrictRondaSession
         'rooms.qr.acknowledge_occupied',
         'rooms.inspections.create',
         'rooms.inspections.store',
+        'rooms.inspections.photo',
     ];
 
     public function handle(Request $request, Closure $next): Response

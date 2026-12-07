@@ -34,6 +34,16 @@
         .rd-tag.aseo-mid { background:#a8530f; color:#fff; }
         .rd-tag.aseo-info { background:#0a5cff; color:#fff; }
         .rd-warn { flex:none; color:#c2410c; font-size:12px; font-weight:700; }
+        .rd-detail { grid-column:1 / -1; background:#f7f7f5; border:1px solid #e5e7eb; border-radius:14px; padding:0; }
+        .rd-detail.has-fail { border-color:#fdba74; background:#fff7ed; }
+        .rd-detail summary { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 14px; cursor:pointer; list-style:none; }
+        .rd-detail summary::-webkit-details-marker { display:none; }
+        .rd-detail-body { padding:2px 14px 14px; border-top:1px solid #e5e7eb; }
+        .rd-sub { font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#6b7280; margin:10px 0 4px; }
+        .rd-fails { margin:0; padding-left:18px; color:#9a3412; font-size:14px; }
+        .rd-text { margin:0; font-size:14px; color:#1f2937; white-space:pre-line; }
+        .rd-photos { display:flex; flex-wrap:wrap; gap:8px; }
+        .rd-photos img { width:110px; height:110px; object-fit:cover; border-radius:10px; border:1px solid #d1d5db; }
         .rd-empty { grid-column:1 / -1; color:#6b7280; font-size:14px; padding:4px; margin:0; }
     </style>
     @include('partials.module-styles')
@@ -154,17 +164,55 @@
             <div class="mod-h"><span>Ya revisadas hoy</span><b>{{ $done->count() }}</b></div>
             <div class="mod-b rd-grid">
         @foreach ($done as $room)
-            <div class="rd-card">
-                <div>
-                    <div class="rd-name">{{ $room->name }}</div>
-                    <div class="rd-meta">{{ $room->latestInspection->created_at->timezone('America/Santiago')->format('H:i') }} · {{ $room->latestInspection->inspected_by }}</div>
+            @php
+                $insp = $room->latestInspection;
+                $labels = \App\Models\RoomInspection::ITEMS;
+                $check = $insp->checklist ?? [];
+                $fails = collect($labels)->filter(fn ($l, $k) => ($check[$k] ?? 'ok') === 'falla')->values();
+                $failFurniture = $room->furniture->filter(fn ($f) => ($check['furniture'][$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name)->values();
+                $totalItems = count($labels) + $room->furniture->count();
+                $failCount = $fails->count() + $failFurniture->count();
+            @endphp
+            <details class="rd-detail {{ $insp->needs_maintenance ? 'has-fail' : '' }}">
+                <summary>
+                    <div>
+                        <div class="rd-name">{{ $room->name }}</div>
+                        <div class="rd-meta">{{ $insp->created_at->timezone('America/Santiago')->format('H:i') }} · {{ $insp->inspected_by }}@if ($insp->shift) · {{ $insp->shift }}@endif</div>
+                    </div>
+                    @if ($insp->needs_maintenance)
+                        <span class="rd-warn">⚠ {{ $failCount }} con falla · ver detalle</span>
+                    @else
+                        <span class="rd-meta">✓ Todo en orden · ver detalle</span>
+                    @endif
+                </summary>
+                <div class="rd-detail-body">
+                    <p class="rd-meta" style="margin:0 0 8px;"><b>{{ $totalItems - $failCount }}</b> de {{ $totalItems }} puntos en orden.</p>
+                    @if ($failCount > 0)
+                        <div class="rd-sub">Con falla</div>
+                        <ul class="rd-fails">
+                            @foreach ($fails as $l)<li>{{ $l }}</li>@endforeach
+                            @foreach ($failFurniture as $n)<li>{{ $n }} (mobiliario)</li>@endforeach
+                        </ul>
+                    @endif
+                    @if ($insp->defects)
+                        <div class="rd-sub">Desperfectos encontrados</div>
+                        <p class="rd-text">{{ $insp->defects }}</p>
+                    @endif
+                    @if ($insp->notes)
+                        <div class="rd-sub">Observaciones</div>
+                        <p class="rd-text">{{ $insp->notes }}</p>
+                    @endif
+                    @if (! empty($insp->photos))
+                        <div class="rd-sub">Fotos del levantamiento ({{ count($insp->photos) }})</div>
+                        <div class="rd-photos">
+                            @foreach ($insp->photos as $i => $photo)
+                                <a href="{{ route('rooms.inspections.photo', [$insp, $i]) }}" target="_blank"><img src="{{ route('rooms.inspections.photo', [$insp, $i]) }}" alt="Foto {{ $i + 1 }}" loading="lazy"></a>
+                            @endforeach
+                        </div>
+                    @endif
+                    <a class="rd-go" href="{{ route('rooms.qr.show', $room) }}?ronda=1" style="display:inline-block; margin-top:10px;">Volver a revisar este Playroom →</a>
                 </div>
-                @if ($room->latestInspection->needs_maintenance)
-                    <span class="rd-warn">Necesita mantención</span>
-                @else
-                    <span class="rd-meta">✓</span>
-                @endif
-            </div>
+            </details>
         @endforeach
         </div>
         </section>
