@@ -380,7 +380,17 @@
             const end = String(Math.floor(total / 60) % 24).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
             out.textContent = 'Llegan a las ' + t.value + ' y salen a las ' + end + (total >= 1440 ? ' (del día siguiente)' : '') + ' · ' + d.options[d.selectedIndex].text;
         };
-        t.addEventListener('change', show); d.addEventListener('change', show); show();
+        // La cotización se arma con la fecha/hora/duración con que se buscó: si cambian, hay que volver a buscar.
+        const dt = document.getElementById('q-date'), form = document.getElementById('quote-form');
+        const searched = form ? { date: form.querySelector('[name=date]').value, time: form.querySelector('[name=time]').value, duration: form.querySelector('[name=duration]').value } : null;
+        const guard = () => {
+            show();
+            if (!form) return;
+            const stale = dt.value !== searched.date || t.value !== searched.time || d.value !== searched.duration;
+            form.querySelectorAll('button[type=submit]').forEach((b) => { b.disabled = stale; });
+            if (stale) out.textContent += ' — cambiaste el horario: pulsa «Ver Playrooms libres» para actualizar antes de crear la cotización.';
+        };
+        t.addEventListener('change', guard); d.addEventListener('change', guard); dt.addEventListener('change', guard); show();
     })();
     document.querySelectorAll('[data-msg]').forEach((area) => {
         const box = area.parentElement;

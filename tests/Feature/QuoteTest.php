@@ -178,6 +178,8 @@ class QuoteTest extends TestCase
         $this->assertSame(180, $fresh->durationMinutes());
         $this->assertSame($this->rooms[0]->id, $fresh->bookings->first()->room_id);
         $this->assertSame('pendiente', $fresh->state());
+        auth()->logout();
+        $this->get(route('quotes.show', $token))->assertSee('20:00 a 23:00')->assertSee('· 3 h');
     }
 
     public function test_an_annulled_quote_can_be_deleted_but_a_pending_one_cannot(): void
