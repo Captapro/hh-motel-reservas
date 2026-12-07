@@ -106,7 +106,11 @@ class QuoteController extends Controller
             'canBuild' => $searched && Carbon::parse($search['date'].' '.$search['time'])->isFuture(),
             'durations' => RateRulePrice::query()->distinct()->orderBy('duration_minutes')->pluck('duration_minutes'),
             'holdHours' => self::HOLD_HOURS,
-            'quotes' => Quote::with('customer', 'bookings.room', 'bookings.addons', 'bookings.payments', 'counterSale')->latest('id')->limit(40)->get(),
+            'showAnnulled' => $request->boolean('anuladas'),
+            'annulledCount' => Quote::whereNotNull('annulled_at')->count(),
+            'quotes' => Quote::with('customer', 'bookings.room', 'bookings.addons', 'bookings.payments', 'counterSale')
+                ->when(! $request->boolean('anuladas'), fn ($q) => $q->whereNull('annulled_at'))
+                ->latest('id')->limit(40)->get(),
         ]);
     }
 

@@ -139,10 +139,22 @@ class QuoteTest extends TestCase
 
         $this->assertStringContainsString('Hola Grupo', $message);
         $this->assertStringContainsString('COT-0001', $message);
+        $this->assertStringContainsString('Horario: de 20:00 a 23:00 (3 h)', $message);
         $this->assertStringContainsString('Total a pagar: $63.750', $message);
         $this->assertStringContainsString('Descuento aplicado: $11.250', $message);
         $this->assertStringContainsString(route('quotes.show', $quote->token), $message);
         $this->get(route('admin.quotes.index'))->assertOk()->assertSee('Ver / editar mensaje')->assertSee('Copiar mensaje');
+    }
+
+    public function test_annulled_quotes_are_hidden_from_the_list_unless_asked(): void
+    {
+        $quote = $this->createQuote();
+        $this->get(route('admin.quotes.index'))->assertSee('COT-0001')->assertSee('hasta 23:00 · 3 h');
+
+        $this->post(route('admin.quotes.reopen', $quote))->assertRedirect();
+
+        $this->get(route('admin.quotes.index'))->assertDontSee('<td>COT-0001</td>', false)->assertSee('Ver 1 anuladas');
+        $this->get(route('admin.quotes.index', ['anuladas' => 1]))->assertSee('<td>COT-0001</td>', false);
     }
 
     public function test_the_preview_shows_the_discounted_total_without_creating_anything(): void

@@ -103,6 +103,7 @@
             </div>
             <button type="submit" class="btn">Ver Playrooms libres</button>
         </div>
+        <p class="sub" id="q-range" style="margin-top:8px;"></p>
         <div class="q-quick">
             <button type="button" data-days="0">Hoy</button>
             <button type="button" data-days="1">Mañana</button>
@@ -162,6 +163,10 @@
     @if ($options->isNotEmpty())
     <div class="card">
         <h2>2. Playrooms y personas</h2>
+        @php
+            $qs = \Carbon\Carbon::parse($search['date'].' '.$search['time']); $qe = $qs->copy()->addMinutes((int) $search['duration']);
+        @endphp
+        <p class="sub"><strong>{{ $qs->locale('es')->isoFormat('dddd D [de] MMMM') }}</strong> · de {{ $qs->format('H:i') }} a {{ $qe->format('H:i') }}@if ($qe->toDateString() !== $qs->toDateString()) (del día siguiente)@endif · {{ $dur((int) $search['duration']) }}</p>
         <table class="tbl-compact">
             <tr><th></th><th>Playroom</th><th>Valor</th><th>Incluye</th><th>Persona adicional</th><th>Personas</th><th style="text-align:right;">Subtotal</th></tr>
             @foreach ($options as $o)
@@ -274,6 +279,9 @@
 
 <div class="card">
     <h2>Cotizaciones enviadas</h2>
+    @if ($annulledCount > 0)
+        <p class="sub">@if ($showAnnulled)Mostrando también las anuladas. <a class="link" href="{{ route('admin.quotes.index') }}">Ocultarlas</a>@else Las anuladas (por ejemplo al modificar) no se muestran. <a class="link" href="{{ route('admin.quotes.index', ['anuladas' => 1]) }}">Ver {{ $annulledCount }} anuladas</a>@endif</p>
+    @endif
     @if ($quotes->isEmpty())
         <p class="sub">Todavía no hay cotizaciones.</p>
     @else
@@ -315,7 +323,7 @@
                         </form>
                     </details>
                 </td>
-                <td>{{ $q->startsAt()?->timezone('America/Santiago')->format('d/m H:i') }}</td>
+                <td>{{ $q->startsAt()?->timezone('America/Santiago')->format('d/m H:i') }}<br><span class="sub">hasta {{ $q->endsAt()?->timezone('America/Santiago')->format('H:i') }} · {{ $q->durationLabel() }}</span></td>
                 <td>@foreach ($q->bookings as $b)<a class="link" href="{{ route('reservations.show', $b->code) }}">{{ $b->room?->name }}</a>@if (! $loop->last), @endif @endforeach
                     @foreach ($q->lines() as $line)<div class="sub">{{ $line['description'] }}</div>@endforeach</td>
                 <td>{{ $money($q->total()) }}</td>
@@ -356,6 +364,18 @@
     @endif
 </div>
 <script>
+    (() => {
+        const t = document.getElementById('q-time'), d = document.getElementById('q-duration'), out = document.getElementById('q-range');
+        if (!t || !d || !out) return;
+        const show = () => {
+            if (!t.value) { out.textContent = ''; return; }
+            const [h, m] = t.value.split(':').map(Number);
+            const total = h * 60 + m + Number(d.value);
+            const end = String(Math.floor(total / 60) % 24).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+            out.textContent = 'Llegan a las ' + t.value + ' y salen a las ' + end + (total >= 1440 ? ' (del día siguiente)' : '') + ' · ' + d.options[d.selectedIndex].text;
+        };
+        t.addEventListener('change', show); d.addEventListener('change', show); show();
+    })();
     document.querySelectorAll('[data-msg]').forEach((area) => {
         const box = area.parentElement;
         const wa = box.querySelector('[data-msg-wa]');

@@ -55,6 +55,26 @@ class Quote extends Model
         return $this->bookings->first()?->starts_at ?? $this->event_at;
     }
 
+    public function durationMinutes(): int
+    {
+        $first = $this->bookings->first();
+
+        return $first ? (int) $first->starts_at->diffInMinutes($first->ends_at) : (int) $this->event_minutes;
+    }
+
+    public function endsAt(): ?\Carbon\CarbonInterface
+    {
+        return $this->startsAt()?->copy()->addMinutes($this->durationMinutes());
+    }
+
+    /** "6 h" o "1 h 30 min". */
+    public function durationLabel(): string
+    {
+        $m = $this->durationMinutes();
+
+        return $m % 60 === 0 ? ($m / 60).' h' : intdiv($m, 60).' h '.($m % 60).' min';
+    }
+
     public function bookings(): HasMany
     {
         return $this->hasMany(Booking::class)->orderBy('id');
@@ -76,7 +96,10 @@ class Quote extends Model
 
         $lines = ['Hola'.($first !== '' ? ' '.$first : '').', te enviamos tu cotización '.$this->code.' de HH Motel.'];
         if ($when) {
-            $lines[] = 'Fecha: '.$when->locale('es')->isoFormat('dddd D [de] MMMM').' a las '.$when->format('H:i');
+            $end = $this->endsAt()->timezone('America/Santiago');
+            $lines[] = 'Fecha: '.$when->locale('es')->isoFormat('dddd D [de] MMMM');
+            $lines[] = 'Horario: de '.$when->format('H:i').' a '.$end->format('H:i')
+                .($end->toDateString() !== $when->toDateString() ? ' (del día siguiente)' : '').' ('.$this->durationLabel().')';
         }
         if ($rooms !== '') {
             $lines[] = 'Playrooms: '.$rooms;
