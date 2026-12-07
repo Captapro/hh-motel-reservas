@@ -14,14 +14,14 @@
             <a class="qr-card" href="{{ route('admin.rooms.qr_card_pdf', $card['room']) }}" target="_blank" rel="noopener" title="Imprimir esta tarjeta">
                 <b>{{ $card['name'] }}</b>
                 <img class="qr" src="{{ $card['qr'] }}" alt="QR de {{ $card['name'] }}">
-                <img class="logo" src="{{ asset('images/hh-logo-card.png') }}" alt="HH Motel">
+                <img class="logo" src="{{ asset('images/hh-logo-card.png') }}?v={{ filemtime(public_path('images/hh-logo-card.png')) }}" alt="HH Motel">
             </a>
         @endforeach
         @foreach ($specials as $i => $card)
             <a class="qr-card special" href="{{ $i === 0 ? route('rooms.qr.mucama_panel') : route('shift_round.index') }}" target="_blank" rel="noopener">
                 <b>{{ $card['name'] }}</b>
                 <img class="qr" src="{{ $card['qr'] }}" alt="QR de {{ $card['name'] }}">
-                <img class="logo" src="{{ asset('images/hh-logo-card.png') }}" alt="HH Motel">
+                <img class="logo" src="{{ asset('images/hh-logo-card.png') }}?v={{ filemtime(public_path('images/hh-logo-card.png')) }}" alt="HH Motel">
             </a>
         @endforeach
     </div>
