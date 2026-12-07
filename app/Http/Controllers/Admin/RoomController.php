@@ -40,7 +40,11 @@ class RoomController extends Controller
             ->sortBy(fn (Room $room) => sprintf('%03d-%s', $room->category->display_order, $room->name))
             ->values();
 
-        return view('admin.rooms.qr-sheet', ['rooms' => $rooms, 'labels' => new QrCardService]);
+        $service = new QrCardService;
+        $cards = $rooms->map(fn (Room $r) => ['room' => $r] + $service->roomCard($r))->all();
+        $specials = array_slice($service->allCards(collect()), 0, 2);
+
+        return view('admin.rooms.qr-sheet', ['cards' => $cards, 'specials' => $specials]);
     }
 
 
