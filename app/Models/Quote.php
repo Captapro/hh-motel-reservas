@@ -65,6 +65,37 @@ class Quote extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    /** Mensaje listo para mandar por WhatsApp: qué se cotizó, el monto (con el descuento) y el link de pago. */
+    public function whatsappMessage(string $url): string
+    {
+        $money = fn (int $n) => '$'.number_format($n, 0, ',', '.');
+        $first = trim(explode(' ', trim((string) $this->customer?->name))[0] ?? '');
+        $when = $this->startsAt()?->timezone('America/Santiago');
+        $rooms = $this->bookings->map(fn (Booking $b) => $b->room?->name)->filter()->implode(', ');
+        $saved = (int) $this->bookings->sum(fn (Booking $b) => max(0, $b->price_original - $b->price_final));
+
+        $lines = ['Hola'.($first !== '' ? ' '.$first : '').' 👋, te enviamos tu cotización '.$this->code.' de HH Motel.'];
+        if ($when) {
+            $lines[] = '📅 '.$when->locale('es')->isoFormat('dddd D [de] MMMM').' a las '.$when->format('H:i');
+        }
+        if ($rooms !== '') {
+            $lines[] = '🛏️ '.$rooms;
+        }
+        foreach ($this->lines() as $line) {
+            $lines[] = '• '.$line['description'];
+        }
+        if ($saved > 0) {
+            $lines[] = '🏷️ Descuento aplicado: '.$money($saved);
+        }
+        $lines[] = '💳 Total a pagar: '.$money($this->total());
+        $lines[] = 'Revísala y paga aquí: '.$url;
+        if ($this->expires_at) {
+            $lines[] = '⏳ Vigente hasta el '.$this->expires_at->timezone('America/Santiago')->format('d/m H:i').'.';
+        }
+
+        return implode("\n", $lines);
+    }
+
     public function total(): int
     {
         // Con Playrooms, las líneas libres ya van como consumos de la primera reserva.

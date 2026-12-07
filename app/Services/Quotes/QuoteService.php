@@ -43,7 +43,7 @@ class QuoteService
      *
      * @param  array<int, int>  $guestsByRoom  id del Playroom => personas
      */
-    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null, array $items = []): Quote
+    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null, array $items = [], ?string $couponCode = null, ?string $internalNotes = null): Quote
     {
         Booking::releaseExpired();
         $rooms = Room::with('category')->whereIn('id', array_keys($guestsByRoom))->get()->sortBy('name');
@@ -54,12 +54,12 @@ class QuoteService
             }
         }
 
-        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions, $items) {
+        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions, $items, $couponCode, $internalNotes) {
             // La retención nunca pasa de la hora de llegada.
             $expiresAt = now()->addHours($holdHours)->min($startsAt->copy());
             $quote = Quote::create([
                 'token' => Str::random(40), 'customer_id' => $customer->id, 'created_by' => $userId,
-                'notes' => $notes, 'instructions' => $instructions, 'expires_at' => $expiresAt,
+                'notes' => $notes, 'internal_notes' => $internalNotes, 'instructions' => $instructions, 'expires_at' => $expiresAt,
                 'items' => $items ?: null, 'event_at' => $startsAt, 'event_minutes' => $durationMinutes,
             ]);
             $quote->update(['code' => 'COT-'.str_pad((string) $quote->id, 4, '0', STR_PAD_LEFT)]);
@@ -71,7 +71,7 @@ class QuoteService
                     'starts_at' => $startsAt->copy(),
                     'duration_minutes' => $durationMinutes,
                     'guests_count' => (int) $guestsByRoom[$room->id],
-                    'coupon_code' => null,
+                    'coupon_code' => $couponCode,
                     'deposit_amount' => 0,
                     'hold_minutes' => $holdHours * 60,
                     'created_by' => $userId,
@@ -90,7 +90,7 @@ class QuoteService
                 }
             }
             AuditLog::record($userId, 'cotizacion.crear', 'Quote', $quote->id, null,
-                ['code' => $quote->code, 'playrooms' => $rooms->pluck('name')->values()->all()]);
+                ['code' => $quote->code, 'playrooms' => $rooms->pluck('name')->values()->all(), 'coupon' => $couponCode]);
 
             return $quote->load('bookings.room.category', 'bookings.addons', 'bookings.payments', 'customer');
         });

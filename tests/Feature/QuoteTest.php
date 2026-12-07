@@ -100,6 +100,51 @@ class QuoteTest extends TestCase
         $this->get(route('quotes.show', $quote->token))->assertOk()->assertSee('$75.000')->assertSee('Playroom GO 103');
     }
 
+    public function test_a_coupon_discounts_every_playroom_of_the_quote(): void
+    {
+        \App\Models\Coupon::create(['code' => 'DALMORE15', 'internal_name' => 'Dalmore', 'is_active' => true, 'discount_type' => 'percentage', 'discount_value' => 15]);
+
+        $quote = $this->createQuote(['coupon_code' => 'dalmore15', 'internal_notes' => 'Convenio Dalmore']);
+
+        $this->assertSame([17000, 21250, 25500], $quote->bookings->pluck('price_final')->all());
+        $this->assertSame(63750, $quote->total());
+        $this->assertSame('Convenio Dalmore', $quote->internal_notes);
+
+        $this->post(route('admin.quotes.store'), [
+            'date' => '2026-10-06', 'time' => '20:00', 'duration' => 180, 'first_name' => 'Otro', 'phone' => '933334444', 'hold_hours' => 24,
+            'rooms' => [$this->rooms[0]->id], 'guests' => [$this->rooms[0]->id => 2], 'coupon_code' => 'NOEXISTE',
+        ])->assertSessionHasErrors('rooms');
+        $this->assertSame(1, Quote::count());
+    }
+
+    public function test_notes_can_be_edited_after_the_quote_is_created(): void
+    {
+        $quote = $this->createQuote();
+
+        $this->put(route('admin.quotes.notes', $quote), ['notes' => 'Gracias por elegirnos', 'internal_notes' => 'Autorizó Nestor'])->assertSessionHasNoErrors();
+
+        $quote->refresh();
+        $this->assertSame('Gracias por elegirnos', $quote->notes);
+        $this->assertSame('Autorizó Nestor', $quote->internal_notes);
+        auth()->logout();
+        $this->get(route('quotes.show', $quote->token))->assertSee('Gracias por elegirnos')->assertDontSee('Autorizó Nestor');
+    }
+
+    public function test_the_whatsapp_message_has_the_amount_discount_and_pay_link(): void
+    {
+        \App\Models\Coupon::create(['code' => 'DALMORE15', 'internal_name' => 'Dalmore', 'is_active' => true, 'discount_type' => 'percentage', 'discount_value' => 15]);
+        $quote = $this->createQuote(['coupon_code' => 'DALMORE15']);
+
+        $message = $quote->whatsappMessage(route('quotes.show', $quote->token));
+
+        $this->assertStringContainsString('Hola Grupo', $message);
+        $this->assertStringContainsString('COT-0001', $message);
+        $this->assertStringContainsString('Total a pagar: $63.750', $message);
+        $this->assertStringContainsString('Descuento aplicado: $11.250', $message);
+        $this->assertStringContainsString(route('quotes.show', $quote->token), $message);
+        $this->get(route('admin.quotes.index'))->assertOk()->assertSee('Ver / editar mensaje')->assertSee('Copiar mensaje');
+    }
+
     public function test_if_one_playroom_is_taken_nothing_is_held(): void
     {
         $this->createQuote(['rooms' => [$this->rooms[2]->id]]);

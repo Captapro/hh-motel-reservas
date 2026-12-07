@@ -117,6 +117,8 @@ class QuoteController extends Controller
             ...self::CONTACT_RULES,
             'hold_hours' => ['required', 'in:'.implode(',', self::HOLD_HOURS)],
             'notes' => ['nullable', 'string', 'max:500'],
+            'internal_notes' => ['nullable', 'string', 'max:1000'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
             'instructions' => ['nullable', 'string', 'max:1500'],
             'draft_id' => ['nullable', 'integer'],
             ...self::ITEM_RULES,
@@ -143,7 +145,7 @@ class QuoteController extends Controller
         }
 
         try {
-            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null, $items);
+            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null, $items, filled($data['coupon_code'] ?? null) ? trim($data['coupon_code']) : null, $data['internal_notes'] ?? null);
         } catch (RoomNotAvailableException|PricingException $e) {
             return back()->withInput()->withErrors(['rooms' => $e->getMessage()]);
         }
@@ -167,6 +169,8 @@ class QuoteController extends Controller
             'email' => ['nullable', 'string', 'max:120'],
             'hold_hours' => ['nullable', 'integer'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'internal_notes' => ['nullable', 'string', 'max:1000'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
             'instructions' => ['nullable', 'string', 'max:1500'],
             ...self::ITEM_RULES,
             'rooms' => ['nullable', 'array', 'max:30'],
@@ -204,13 +208,28 @@ class QuoteController extends Controller
             'duration' => $minutes,
             'items' => $quote->items ?? [],
             ...$this->nameParts($quote->customer->name), 'phone' => $quote->customer->phone_e164, 'email' => $quote->customer->email,
-            'notes' => $quote->notes, 'instructions' => $quote->instructions,
+            'notes' => $quote->notes, 'internal_notes' => $quote->internal_notes, 'instructions' => $quote->instructions,
+            'coupon_code' => ($c = $first?->coupon) && ! $c->auto_apply ? $c->code : null,
             'rooms' => $quote->bookings->pluck('room_id')->all(),
             'guests' => $quote->bookings->pluck('guests_count', 'room_id')->all(),
         ]]);
 
         return redirect()->route('admin.quotes.index', ['draft' => $draft->id])
             ->with('status', 'Cotización '.$quote->code.' anulada y abierta como borrador. Al crearla de nuevo tendrá un link nuevo.');
+    }
+
+    /** Editar las notas de una cotización ya creada; el link no cambia. */
+    public function notes(Request $request, Quote $quote): RedirectResponse
+    {
+        $data = $request->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+            'internal_notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $old = $quote->only(['notes', 'internal_notes']);
+        $quote->update(['notes' => $data['notes'] ?? null, 'internal_notes' => $data['internal_notes'] ?? null]);
+        AuditLog::record(auth()->id(), 'cotizacion.notas', 'Quote', $quote->id, $old, $quote->only(['notes', 'internal_notes']));
+
+        return back()->with('status', 'Notas de '.$quote->code.' actualizadas.');
     }
 
     /** Corregir los datos del cliente sin rehacer la cotización: el link no cambia. */

@@ -177,7 +177,9 @@
                 </tr>
             @endforeach
         </table>
-        <p class="sub" style="text-align:right;">Si hay una oferta vigente se descuenta al crear la cotización.</p>
+        <label for="c-coupon">Cupón de descuento (opcional)</label>
+        <input id="c-coupon" name="coupon_code" maxlength="40" value="{{ $val('coupon_code') }}" placeholder="Ej.: DALMORE15" style="max-width:260px; text-transform:uppercase;">
+        <p class="sub">Se aplica a cada Playroom con las reglas del cupón (vigencia, horario, topes). Si el cupón no corresponde, te lo dice y no se crea la cotización. Una oferta programada vigente tiene prioridad sobre el cupón. Se descuenta al crear la cotización.</p>
     </div>
     @endif
     <div class="card">
@@ -218,6 +220,8 @@
         <p class="sub">Si no paga en ese plazo, se liberan solos. El plazo nunca pasa de la hora de llegada.</p>
         <label for="c-notes">Nota para el cliente (opcional, la ve en la cotización)</label>
         <textarea id="c-notes" name="notes" rows="2" maxlength="500" placeholder="Ej.: ¡Gracias por elegirnos! Les tendremos todo listo.">{{ $val('notes') }}</textarea>
+        <label for="c-internal">Nota interna (solo recepción, el cliente no la ve)</label>
+        <textarea id="c-internal" name="internal_notes" rows="2" maxlength="1000" placeholder="Ej.: Convenio Dalmore, 15% autorizado por …">{{ $val('internal_notes') }}</textarea>
         <label for="c-instructions">Indicaciones (una por línea; puedes cambiarlas)</label>
         <textarea id="c-instructions" name="instructions" rows="5" maxlength="1500">{{ $val('instructions', \App\Models\Quote::DEFAULT_INSTRUCTIONS) }}</textarea>
         <p>
@@ -279,13 +283,24 @@
                 $state = $q->state();
                 $first = $q->bookings->first();
                 $url = route('quotes.show', $q->token);
-                $message = 'Hola '.$q->customer->name.', esta es tu cotización '.$q->code.' de HH Motel por '.$money($q->total()).'. La puedes revisar y pagar aquí: '.$url;
+                $message = $q->whatsappMessage($url);
+                $waPhone = preg_replace('/\D/', '', (string) $q->customer->phone_e164);
             @endphp
             <tr>
                 <td>{{ $q->code }}</td>
                 <td>
                     {{ $q->customer->name }}<br><span class="sub">{{ $q->customer->phone_e164 }}@if ($q->customer->email)<br>{{ $q->customer->email }}@endif</span>
                     @php [$qFirst, $qLast] = array_pad(preg_split('/\s+/', trim($q->customer->name), 2), 2, ''); @endphp
+                    @if ($q->internal_notes)<br><span class="sub" title="Nota interna">📝 {{ $q->internal_notes }}</span>@endif
+                    <details>
+                        <summary class="link" style="cursor:pointer;">Editar notas</summary>
+                        <form method="POST" action="{{ route('admin.quotes.notes', $q) }}" style="min-width:220px; max-width:320px;">
+                            @csrf @method('PUT')
+                            <label>Nota para el cliente<textarea name="notes" rows="2" maxlength="500">{{ $q->notes }}</textarea></label>
+                            <label>Nota interna (el cliente no la ve)<textarea name="internal_notes" rows="2" maxlength="1000">{{ $q->internal_notes }}</textarea></label>
+                            <button type="submit" class="btn secondary">Guardar notas</button>
+                        </form>
+                    </details>
                     <details>
                         <summary class="link" style="cursor:pointer;">Editar datos</summary>
                         <form method="POST" action="{{ route('admin.quotes.contact', $q) }}" style="min-width:220px; max-width:320px;">
@@ -314,7 +329,15 @@
                     <a class="btn secondary" href="{{ $url }}" target="_blank" rel="noopener">Ver</a>
                     @if ($state === 'pendiente')
                         <button type="button" class="btn secondary" data-copy="{{ $url }}">Copiar link</button>
-                        <a class="btn secondary" href="https://wa.me/{{ preg_replace('/\D/', '', (string) $q->customer->phone_e164) }}?text={{ rawurlencode($message) }}" target="_blank" rel="noopener">WhatsApp</a>
+                        <a class="btn secondary" href="https://wa.me/{{ $waPhone }}?text={{ rawurlencode($message) }}" target="_blank" rel="noopener">WhatsApp</a>
+                        <details style="flex-basis:100%;">
+                            <summary class="link" style="cursor:pointer;">Ver / editar mensaje</summary>
+                            <div style="min-width:260px; max-width:360px;">
+                                <textarea rows="9" data-msg style="width:100%;">{{ $message }}</textarea>
+                                <button type="button" class="btn secondary" data-msg-copy>Copiar mensaje</button>
+                                <a class="btn secondary" data-msg-wa data-phone="{{ $waPhone }}" href="#" target="_blank" rel="noopener">Abrir WhatsApp</a>
+                            </div>
+                        </details>
                         <form class="inline" method="POST" action="{{ route('admin.quotes.reopen', $q) }}" onsubmit="return confirm('Se anula {{ $q->code }} y se abre como borrador. El link actual deja de servir. ¿Seguir?')">
                             @csrf
                             <button type="submit" class="btn secondary">Modificar</button>
@@ -332,6 +355,16 @@
     @endif
 </div>
 <script>
+    document.querySelectorAll('[data-msg]').forEach((area) => {
+        const box = area.parentElement;
+        const wa = box.querySelector('[data-msg-wa]');
+        const sync = () => { wa.href = 'https://wa.me/' + wa.dataset.phone + '?text=' + encodeURIComponent(area.value); };
+        area.addEventListener('input', sync); sync();
+        box.querySelector('[data-msg-copy]').addEventListener('click', async (e) => {
+            try { await navigator.clipboard.writeText(area.value); e.target.textContent = 'Copiado ✓'; }
+            catch (err) { window.prompt('Copia el mensaje:', area.value); }
+        });
+    });
     document.querySelectorAll('[data-copy]').forEach((button) => button.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(button.dataset.copy); button.textContent = 'Copiado ✓'; }
         catch (e) { window.prompt('Copia el link:', button.dataset.copy); }
