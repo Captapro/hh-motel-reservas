@@ -123,7 +123,7 @@ table.sheet tr.total td{background:#f3f4f6;font-weight:700;border-top:2px solid 
   $total = (int) $b->price_final + $extras;
   return ['b' => $b, 'state' => $b->agendaState(), 'extras' => $extras, 'paid' => $paid, 'total' => $total, 'balance' => max(0, $total - $paid), 'future' => $future];
  };
- $agendaRows = $agenda->map(fn ($b) => $toAgendaRow($b));
+ $agendaRows = $agenda->sortByDesc('starts_at')->values()->map(fn ($b) => $toAgendaRow($b));
  // Las próximas van en la misma tabla, ocultas hasta tocar su botón.
  $futureRows = $soon->reject(fn ($b) => $agenda->contains('id', $b->id))->values()->map(fn ($b) => $toAgendaRow($b, true));
  $groupsDef = [
@@ -261,7 +261,7 @@ document.querySelectorAll('.agenda-chip').forEach(function (chip) {
 @if($view==='history')
 @php
  $money = fn ($n) => '$'.number_format((int) $n, 0, ',', '.');
- $histRows = $pastBookings->sortBy('starts_at')->values()->map(function ($b) {
+ $histRows = $pastBookings->sortByDesc('starts_at')->values()->map(function ($b) {
   $extras = (int) $b->addons->sum('amount');
   $paid = (int) $b->payments->where('status', 'aprobado')->sum('amount');
   return ['b' => $b, 'extras' => $extras, 'paid' => $paid, 'total' => (int) $b->price_final + $extras, 'balance' => max(0, (int) $b->price_final + $extras - $paid)];
