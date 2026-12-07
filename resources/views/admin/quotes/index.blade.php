@@ -356,6 +356,12 @@
                             <button type="submit" class="danger-btn">Anular</button>
                         </form>
                     @endif
+                    @if (in_array($state, ['anulada', 'vencida'], true) && $q->bookings->every(fn ($b) => $b->paidAmount() <= 0) && ! $q->counter_sale_id)
+                        <form class="inline" method="POST" action="{{ route('admin.quotes.forget', $q) }}" onsubmit="return confirm('¿Eliminar {{ $q->code }} de la lista? Las reservas canceladas se conservan.')">
+                            @csrf @method('DELETE')
+                            <button type="submit" class="danger-btn">Eliminar</button>
+                        </form>
+                    @endif
                     </div>
                 </td>
             </tr>

@@ -157,6 +157,19 @@ class QuoteTest extends TestCase
         $this->get(route('admin.quotes.index', ['anuladas' => 1]))->assertSee('<td>COT-0001</td>', false);
     }
 
+    public function test_an_annulled_quote_can_be_deleted_but_a_pending_one_cannot(): void
+    {
+        $quote = $this->createQuote();
+        $this->delete(route('admin.quotes.forget', $quote))->assertSessionHasErrors('quote');
+        $this->assertSame(1, Quote::count());
+
+        $this->delete(route('admin.quotes.destroy', $quote));
+        $this->delete(route('admin.quotes.forget', $quote))->assertSessionHasNoErrors();
+
+        $this->assertSame(0, Quote::count());
+        $this->assertSame(3, \App\Models\Booking::count());
+    }
+
     public function test_the_preview_shows_the_discounted_total_without_creating_anything(): void
     {
         \App\Models\Coupon::create(['code' => 'DALMORE15', 'internal_name' => 'Dalmore', 'is_active' => true, 'discount_type' => 'percentage', 'discount_value' => 15]);

@@ -364,4 +364,18 @@ class QuoteController extends Controller
             ? back()->with('status', 'Cotización '.$quote->code.' anulada: los Playrooms quedaron libres.')
             : back()->withErrors(['quote' => 'No se puede anular: ya tiene un pago o un check-in. Hazlo reserva por reserva.']);
     }
+
+    /** Quitar de la lista una cotización anulada o vencida sin pagos. Las reservas (canceladas) se conservan. */
+    public function forget(Quote $quote): RedirectResponse
+    {
+        $quote->load('bookings.payments');
+        $paid = $quote->bookings->contains(fn (Booking $b) => $b->paidAmount() > 0) || $quote->counter_sale_id;
+        if ($paid || ! in_array($quote->state(), ['anulada', 'vencida'], true)) {
+            return back()->withErrors(['quote' => 'Solo se pueden eliminar cotizaciones anuladas o vencidas sin pagos. Si está por pagar, primero anúlala.']);
+        }
+        AuditLog::record(auth()->id(), 'cotizacion.eliminar', 'Quote', $quote->id, ['code' => $quote->code], null);
+        $quote->delete();
+
+        return back()->with('status', 'Cotización '.$quote->code.' eliminada de la lista.');
+    }
 }

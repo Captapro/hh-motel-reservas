@@ -484,6 +484,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::post('/cotizaciones', [App\Http\Controllers\Admin\QuoteController::class, 'store'])->name('quotes.store');
         Route::post('/cotizaciones/vista-previa', [App\Http\Controllers\Admin\QuoteController::class, 'preview'])->name('quotes.preview');
         Route::delete('/cotizaciones/{quote}', [App\Http\Controllers\Admin\QuoteController::class, 'destroy'])->name('quotes.destroy');
+        Route::delete('/cotizaciones/{quote}/eliminar', [App\Http\Controllers\Admin\QuoteController::class, 'forget'])->name('quotes.forget');
         Route::put('/cotizaciones/{quote}/contacto', [App\Http\Controllers\Admin\QuoteController::class, 'contact'])->name('quotes.contact');
         Route::put('/cotizaciones/{quote}/notas', [App\Http\Controllers\Admin\QuoteController::class, 'notes'])->name('quotes.notes');
         Route::post('/cotizaciones/{quote}/modificar', [App\Http\Controllers\Admin\QuoteController::class, 'reopen'])->name('quotes.reopen');
