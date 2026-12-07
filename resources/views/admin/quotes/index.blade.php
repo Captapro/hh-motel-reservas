@@ -347,7 +347,7 @@
                                 <a class="btn secondary" data-msg-wa data-phone="{{ $waPhone }}" href="#" target="_blank" rel="noopener">Abrir WhatsApp</a>
                             </div>
                         </details>
-                        <form class="inline" method="POST" action="{{ route('admin.quotes.reopen', $q) }}" onsubmit="return confirm('Se anula {{ $q->code }} y se abre como borrador. El link actual deja de servir. ¿Seguir?')">
+                        <form class="inline" method="POST" action="{{ route('admin.quotes.reopen', $q) }}" onsubmit="return confirm('Se abre {{ $q->code }} para modificarla y se liberan los Playrooms. El link seguirá siendo el mismo, pero mostrará la cotización como anulada hasta que la crees de nuevo. ¿Seguir?')">
                             @csrf
                             <button type="submit" class="btn secondary">Modificar</button>
                         </form>

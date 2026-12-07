@@ -54,7 +54,7 @@
         <div>
             <h2>Tu visita</h2>
             <p class="main">{{ ucfirst($starts->translatedFormat('l j \d\e F')) }}</p>
-            <p class="muted">{{ $starts->format('H:i') }} a {{ $ends->format('H:i') }} ({{ $hours }})</p>
+            <p class="muted">{{ $starts->format('H:i') }} a {{ $ends->format('H:i') }}@if ($ends->toDateString() !== $starts->toDateString()) del día siguiente @endif({{ $hours }})</p>
             @if (count($rows))<p class="muted">{{ count($rows) }} Playroom(s) · {{ collect($rows)->sum('guests') }} personas</p>@endif
         </div>
     </section>

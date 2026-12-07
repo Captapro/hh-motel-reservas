@@ -157,6 +157,29 @@ class QuoteTest extends TestCase
         $this->get(route('admin.quotes.index', ['anuladas' => 1]))->assertSee('<td>COT-0001</td>', false);
     }
 
+    public function test_modifying_a_quote_keeps_its_code_and_link(): void
+    {
+        $quote = $this->createQuote();
+        $token = $quote->token;
+        $this->post(route('admin.quotes.reopen', $quote))->assertRedirect();
+        $draft = \App\Models\QuoteDraft::latest('id')->firstOrFail();
+        $this->assertSame($quote->id, $draft->data['replaces']);
+
+        $this->post(route('admin.quotes.store'), [
+            'draft_id' => $draft->id, 'date' => '2026-10-05', 'time' => '20:00', 'duration' => 180, 'first_name' => 'Grupo', 'phone' => '911112222', 'hold_hours' => 24,
+            'rooms' => [$this->rooms[0]->id], 'guests' => [$this->rooms[0]->id => 2],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, Quote::count());
+        $fresh = $quote->fresh()->load('bookings');
+        $this->assertSame($token, $fresh->token);
+        $this->assertNull($fresh->annulled_at);
+        $this->assertSame(1, $fresh->bookings->count());
+        $this->assertSame(180, $fresh->durationMinutes());
+        $this->assertSame($this->rooms[0]->id, $fresh->bookings->first()->room_id);
+        $this->assertSame('pendiente', $fresh->state());
+    }
+
     public function test_an_annulled_quote_can_be_deleted_but_a_pending_one_cannot(): void
     {
         $quote = $this->createQuote();

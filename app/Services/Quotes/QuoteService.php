@@ -43,7 +43,7 @@ class QuoteService
      *
      * @param  array<int, int>  $guestsByRoom  id del Playroom => personas
      */
-    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null, array $items = [], ?string $couponCode = null, ?string $internalNotes = null): Quote
+    public function create(Customer $customer, Carbon $startsAt, int $durationMinutes, array $guestsByRoom, int $holdHours, ?string $notes, int $userId, ?string $instructions = null, array $items = [], ?string $couponCode = null, ?string $internalNotes = null, ?Quote $reuse = null): Quote
     {
         Booking::releaseExpired();
         $rooms = Room::with('category')->whereIn('id', array_keys($guestsByRoom))->get()->sortBy('name');
@@ -54,15 +54,27 @@ class QuoteService
             }
         }
 
-        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions, $items, $couponCode, $internalNotes) {
+        return DB::transaction(function () use ($customer, $startsAt, $durationMinutes, $guestsByRoom, $holdHours, $notes, $userId, $rooms, $instructions, $items, $couponCode, $internalNotes, $reuse) {
             // La retención nunca pasa de la hora de llegada.
             $expiresAt = now()->addHours($holdHours)->min($startsAt->copy());
-            $quote = Quote::create([
-                'token' => Str::random(40), 'customer_id' => $customer->id, 'created_by' => $userId,
+            $fields = [
+                'customer_id' => $customer->id, 'created_by' => $userId,
                 'notes' => $notes, 'internal_notes' => $internalNotes, 'instructions' => $instructions, 'expires_at' => $expiresAt,
                 'items' => $items ?: null, 'event_at' => $startsAt, 'event_minutes' => $durationMinutes,
-            ]);
-            $quote->update(['code' => 'COT-'.str_pad((string) $quote->id, 4, '0', STR_PAD_LEFT)]);
+            ];
+            if ($reuse) {
+                // Modificar una cotización: mismo código y mismo link. Las reservas viejas (canceladas) se sueltan, no se borran.
+                $quote = Quote::whereKey($reuse->id)->lockForUpdate()->firstOrFail();
+                if (! $quote->annulled_at || $quote->counter_sale_id) {
+                    throw new \RuntimeException('Esa cotización ya no se puede modificar.');
+                }
+                Booking::where('quote_id', $quote->id)->update(['quote_id' => null]);
+                $quote->update($fields + ['annulled_at' => null]);
+                AuditLog::record($userId, 'cotizacion.modificar', 'Quote', $quote->id, null, ['code' => $quote->code]);
+            } else {
+                $quote = Quote::create($fields + ['token' => Str::random(40)]);
+                $quote->update(['code' => 'COT-'.str_pad((string) $quote->id, 4, '0', STR_PAD_LEFT)]);
+            }
 
             foreach ($rooms as $room) {
                 $booking = $this->bookings->create([

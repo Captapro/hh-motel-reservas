@@ -153,8 +153,14 @@ class QuoteController extends Controller
             return back()->withInput()->withErrors(['phone' => 'Ese cliente está bloqueado.']);
         }
 
+        // Si viene de «Modificar», se reutiliza la cotización original (mismo código y mismo link).
+        $replaces = ($id = QuoteDraft::find($data['draft_id'] ?? 0)?->data['replaces'] ?? null) ? Quote::find($id) : null;
+        if ($replaces && (! $replaces->annulled_at || $replaces->counter_sale_id)) {
+            $replaces = null;
+        }
+
         try {
-            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null, $items, filled($data['coupon_code'] ?? null) ? trim($data['coupon_code']) : null, $data['internal_notes'] ?? null);
+            $quote = $quotes->create($customer, $startsAt, (int) $data['duration'], $guests, (int) $data['hold_hours'], $data['notes'] ?? null, auth()->id(), $data['instructions'] ?? null, $items, filled($data['coupon_code'] ?? null) ? trim($data['coupon_code']) : null, $data['internal_notes'] ?? null, $replaces);
         } catch (RoomNotAvailableException|PricingException $e) {
             return back()->withInput()->withErrors(['rooms' => $e->getMessage()]);
         }
@@ -258,7 +264,7 @@ class QuoteController extends Controller
             'guests' => ['nullable', 'array'],
         ]);
         $draft = QuoteDraft::find($request->integer('draft_id')) ?? new QuoteDraft(['created_by' => auth()->id()]);
-        $draft->data = $data;
+        $draft->data = $data + array_filter(['replaces' => $draft->data['replaces'] ?? null]);
         $draft->save();
 
         return redirect()->route('admin.quotes.index', ['draft' => $draft->id])
@@ -292,10 +298,11 @@ class QuoteController extends Controller
             'coupon_code' => ($c = $first?->coupon) && ! $c->auto_apply ? $c->code : null,
             'rooms' => $quote->bookings->pluck('room_id')->all(),
             'guests' => $quote->bookings->pluck('guests_count', 'room_id')->all(),
+            'replaces' => $quote->id,
         ]]);
 
         return redirect()->route('admin.quotes.index', ['draft' => $draft->id])
-            ->with('status', 'Cotización '.$quote->code.' anulada y abierta como borrador. Al crearla de nuevo tendrá un link nuevo.');
+            ->with('status', 'Cotización '.$quote->code.' abierta para modificar. Al crearla de nuevo mantiene el mismo link.');
     }
 
     /** Editar las notas de una cotización ya creada; el link no cambia. */

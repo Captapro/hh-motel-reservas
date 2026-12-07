@@ -94,7 +94,7 @@
             <h2>Tu visita</h2>
             @if ($starts)
                 <p class="main">{{ ucfirst($starts->translatedFormat('l j \d\e F')) }}</p>
-                <p class="muted">{{ $starts->format('H:i') }} a {{ $ends->format('H:i') }} ({{ $hours }})</p>
+                <p class="muted">{{ $starts->format('H:i') }} a {{ $ends->format('H:i') }}@if ($ends->toDateString() !== $starts->toDateString()) del día siguiente @endif({{ $hours }})</p>
             @endif
             @if ($quote->bookings->isNotEmpty())<p class="muted">{{ $quote->bookings->count() }} Playroom(s) · {{ $guests }} personas</p>@endif
         </div>
