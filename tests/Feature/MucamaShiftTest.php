@@ -179,4 +179,99 @@ class MucamaShiftTest extends TestCase
         $this->assertSame(3, $team->firstWhere('name', 'Lenta')['count']);
         $response->assertSee('Tiempo promedio por Playroom y por mucama');
     }
+
+    public function test_open_shifts_close_themselves_at_the_hour_set_in_the_panel(): void
+    {
+        Schema::create('shift_close_times', function ($t) {
+            $t->id();
+            $t->unsignedTinyInteger('weekday');
+            $t->string('close_time', 5);
+            $t->timestamps();
+        });
+        Schema::create('operational_settings', function ($t) {
+            $t->id();
+            $t->boolean('shifts_auto_close')->default(true);
+            $t->timestamps();
+        });
+        // Ahora es viernes 2026-10-23 15:00 (setUp). Cierres: viernes 14:00 y 19:30, sábado 03:00.
+        \App\Models\ShiftCloseTime::create(['weekday' => 5, 'close_time' => '14:00']);
+        \App\Models\ShiftCloseTime::create(['weekday' => 5, 'close_time' => '19:30']);
+        \App\Models\ShiftCloseTime::create(['weekday' => 6, 'close_time' => '03:00']);
+
+        $morning = Staff::create(['name' => 'Manana', 'role' => 'Mucama', 'is_active' => true]);
+        $evening = Staff::create(['name' => 'Tarde', 'role' => 'Mucama', 'is_active' => true]);
+        $night = Staff::create(['name' => 'Noche', 'role' => 'Mucama', 'is_active' => true]);
+        $a = StaffShiftLog::create(['staff_id' => $morning->id, 'started_at' => Carbon::parse('2026-10-23 10:30', 'America/Santiago')]);
+        $b = StaffShiftLog::create(['staff_id' => $evening->id, 'started_at' => Carbon::parse('2026-10-23 14:30', 'America/Santiago')]);
+        $c = StaffShiftLog::create(['staff_id' => $night->id, 'started_at' => Carbon::parse('2026-10-23 14:45', 'America/Santiago')]);
+
+        // Ahora (15:00): solo venció el de las 14:00.
+        $this->assertSame(1, \App\Services\Booking\ShiftAutoCloser::run());
+        $this->assertSame('14:00', $a->fresh()->ended_at->timezone('America/Santiago')->format('H:i'));
+        $this->assertNull($b->fresh()->ended_at);
+
+        // Pasadas las 19:30 se cierran los otros dos, con la hora exacta del cierre.
+        $this->travelTo(Carbon::parse('2026-10-23 20:10', 'America/Santiago'));
+        $this->assertSame(2, \App\Services\Booking\ShiftAutoCloser::run());
+        $this->assertSame('19:30', $b->fresh()->ended_at->timezone('America/Santiago')->format('H:i'));
+
+        // Apagado: no cierra nada.
+        DB::table('operational_settings')->insert(['id' => 1, 'shifts_auto_close' => false]);
+        $d = StaffShiftLog::create(['staff_id' => $morning->id, 'started_at' => Carbon::parse('2026-10-23 20:00', 'America/Santiago')]);
+        $this->travelTo(Carbon::parse('2026-10-24 04:00', 'America/Santiago'));
+        $this->assertSame(0, \App\Services\Booking\ShiftAutoCloser::run());
+        $this->assertNull($d->fresh()->ended_at);
+    }
+
+    public function test_shift_close_panel_saves_hours_and_rejects_bad_ones(): void
+    {
+        Schema::create('shift_close_times', function ($t) {
+            $t->id();
+            $t->unsignedTinyInteger('weekday');
+            $t->string('close_time', 5);
+            $t->timestamps();
+        });
+        Schema::create('operational_settings', function ($t) {
+            $t->id();
+            $t->boolean('shifts_auto_close')->default(true);
+            $t->timestamps();
+        });
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+
+        $this->get(route('admin.shift_close.edit'))->assertOk()->assertSee('Cierre de turnos');
+
+        $this->put(route('admin.shift_close.update'), ['shifts_auto_close' => 1, 'times' => [1 => '19:30, 3:00', 2 => 'tarde']])->assertSessionHasErrors('times');
+        $this->assertSame(0, \App\Models\ShiftCloseTime::count());
+
+        $this->put(route('admin.shift_close.update'), ['shifts_auto_close' => 1, 'times' => [1 => '19:30, 3:00', 2 => '08:30']])->assertSessionHasNoErrors();
+        $this->assertSame(['03:00', '19:30'], \App\Models\ShiftCloseTime::where('weekday', 1)->orderBy('close_time')->pluck('close_time')->all());
+        $this->assertSame(3, \App\Models\ShiftCloseTime::count());
+    }
+
+    public function test_weekly_sheet_fills_a_whole_week_at_once(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $ana = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true, 'legal_hours_per_week' => 40]);
+        $week = '2026-10-19'; // lunes de la semana de setUp
+
+        $this->get(route('admin.shifts.sheet', ['date' => $week]))->assertOk()->assertSee('Planilla semanal')->assertSee('Ana');
+
+        $this->post(route('admin.shifts.sheet.save'), ['week' => $week, 'cells' => [$ana->id => [0 => '10:30-19:30', 1 => '22:30 a 08:30', 2 => '8-12, 18-22']]])->assertSessionHasNoErrors();
+        $shifts = \App\Models\Shift::where('staff_id', $ana->id)->orderBy('date')->orderBy('start_time')->get();
+        $this->assertCount(4, $shifts);
+        $this->assertSame('2026-10-19', $shifts[0]->date->toDateString());
+        $this->assertSame(9.0, $shifts[0]->durationHours());
+        $this->assertSame(10.0, $shifts[1]->durationHours()); // cruza medianoche
+        $this->assertSame('22:30', $shifts[1]->startLabel());
+
+        // Lo que no cambia se conserva (con sus notas); lo que se borra de la celda se quita.
+        $shifts[0]->update(['notes' => 'cubre a Juan']);
+        $this->post(route('admin.shifts.sheet.save'), ['week' => $week, 'cells' => [$ana->id => [0 => '10:30-19:30', 1 => '', 2 => '8-12']]]);
+        $this->assertSame('cubre a Juan', \App\Models\Shift::find($shifts[0]->id)->notes);
+        $this->assertSame(2, \App\Models\Shift::where('staff_id', $ana->id)->count());
+
+        // Un horario mal escrito no toca nada.
+        $this->post(route('admin.shifts.sheet.save'), ['week' => $week, 'cells' => [$ana->id => [0 => 'tarde']]])->assertSessionHasErrors('cells');
+        $this->assertSame(2, \App\Models\Shift::where('staff_id', $ana->id)->count());
+    }
 }

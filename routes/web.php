@@ -503,6 +503,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::post('/venta-pasada/consumo', [PastSaleController::class, 'storeAddon'])->name('past_sales.addon');
         Route::get('/personal', [StaffController::class, 'index'])->name('staff.index');
         Route::get('/registro-turnos', [App\Http\Controllers\Admin\ShiftLogController::class, 'index'])->name('shift_logs.index');
+        Route::get('/cierre-turnos', [App\Http\Controllers\Admin\ShiftCloseController::class, 'edit'])->name('shift_close.edit');
+        Route::put('/cierre-turnos', [App\Http\Controllers\Admin\ShiftCloseController::class, 'update'])->name('shift_close.update');
+        Route::post('/cierre-turnos/{log}/cerrar', [App\Http\Controllers\Admin\ShiftCloseController::class, 'closeNow'])->name('shift_close.close_now');
         Route::post('/personal', [StaffController::class, 'store'])->name('staff.store');
         Route::put('/personal/{staff}', [StaffController::class, 'update'])->name('staff.update');
         Route::delete('/personal/{staff}', [StaffController::class, 'destroy'])->name('staff.destroy');
@@ -521,6 +524,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::delete('/cuentas/{user}', [AccountController::class, 'destroy'])->name('accounts.destroy');
 
         Route::get('/turnos', [ShiftController::class, 'index'])->name('shifts.index');
+        Route::get('/turnos/planilla', [ShiftController::class, 'sheet'])->name('shifts.sheet');
+        Route::post('/turnos/planilla', [ShiftController::class, 'saveSheet'])->name('shifts.sheet.save');
         Route::post('/turnos', [ShiftController::class, 'store'])->name('shifts.store');
         Route::put('/turnos/{shift}', [ShiftController::class, 'update'])->name('shifts.update');
         Route::delete('/turnos/{shift}', [ShiftController::class, 'destroy'])->name('shifts.destroy');

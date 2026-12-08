@@ -274,4 +274,116 @@ class ShiftController extends Controller
 
         return redirect()->route('admin.shifts.index', ['date' => $date])->with('status', 'Turno eliminado.');
     }
+
+    /**
+     * Planilla semanal de llenado rápido: una fila por persona, una columna por
+     * día, y en cada celda el horario escrito como «10:30-19:30» (o varios
+     * separados por coma). Muestra al lado las horas de la semana y del mes.
+     */
+    public function sheet(Request $request): View
+    {
+        $anchor = $request->query('date') ? Carbon::parse($request->query('date')) : now('America/Santiago');
+        $weekStart = $anchor->copy()->startOfWeek(Carbon::MONDAY)->startOfDay();
+        $weekEnd = $weekStart->copy()->addDays(6);
+        $staff = Staff::where('is_active', true)->orderBy('role')->orderBy('name')->get();
+
+        $cellsFor = function (Carbon $start) {
+            return Shift::whereBetween('date', [$start->toDateString(), $start->copy()->addDays(6)->toDateString()])->get()
+                ->groupBy('staff_id')
+                ->map(fn (Collection $rows) => $rows->groupBy(fn (Shift $s) => (int) $start->copy()->startOfDay()->diffInDays($s->date->copy()->startOfDay()))
+                    ->map(fn (Collection $day) => $day->sortBy('start_time')->map(fn (Shift $s) => $s->startLabel().'-'.$s->endLabel())->implode(', ')));
+        };
+        $cells = $cellsFor($weekStart);
+        $previous = $cellsFor($weekStart->copy()->subWeek());
+
+        // Horas del mes SIN contar esta semana: la pantalla le suma en vivo lo que se escribe.
+        $monthStart = $weekStart->copy()->startOfMonth();
+        $monthEnd = $weekStart->copy()->endOfMonth();
+        $outsideWeek = Shift::whereBetween('date', [$monthStart->toDateString(), $monthEnd->toDateString()])
+            ->where(fn ($q) => $q->where('date', '<', $weekStart->toDateString())->orWhere('date', '>', $weekEnd->toDateString()))
+            ->get()->groupBy('staff_id')->map(fn (Collection $rows) => round($rows->sum(fn (Shift $x) => $x->durationHours()), 2));
+
+        // Horarios que más se han usado, para sugerirlos al escribir.
+        $suggestions = Shift::where('date', '>=', $weekStart->copy()->subDays(60)->toDateString())->get()
+            ->groupBy(fn (Shift $x) => $x->startLabel().'-'.$x->endLabel())->map->count()->sortDesc()->keys()->take(12);
+
+        return view('admin.shifts.sheet', [
+            'weekStart' => $weekStart, 'weekEnd' => $weekEnd,
+            'staffByRole' => $staff->groupBy('role'),
+            'cells' => $cells, 'previous' => $previous, 'outsideWeek' => $outsideWeek,
+            'suggestions' => $suggestions,
+            'daysInMonth' => $monthStart->daysInMonth,
+            'monthLabel' => ucfirst($weekStart->locale('es')->isoFormat('MMMM YYYY')),
+            'prevWeek' => $weekStart->copy()->subWeek()->toDateString(),
+            'nextWeek' => $weekStart->copy()->addWeek()->toDateString(),
+        ]);
+    }
+
+    public function saveSheet(Request $request): RedirectResponse
+    {
+        $request->validate(['week' => ['required', 'date']]);
+        $weekStart = Carbon::parse($request->input('week'))->startOfWeek(Carbon::MONDAY)->startOfDay();
+        $staffIds = Staff::where('is_active', true)->pluck('id')->all();
+
+        // Primero se lee y valida todo; recién después se toca la base.
+        $wanted = [];
+        foreach ((array) $request->input('cells', []) as $staffId => $days) {
+            if (! in_array((int) $staffId, $staffIds, true)) {
+                continue;
+            }
+            foreach ((array) $days as $dayIndex => $text) {
+                if ((int) $dayIndex < 0 || (int) $dayIndex > 6) {
+                    continue;
+                }
+                foreach (preg_split('/\s*[,;]\s*/', trim((string) $text), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
+                    $range = $this->parseRange($raw);
+                    if (! $range) {
+                        $who = Staff::find($staffId)?->name;
+
+                        return back()->withInput()->withErrors(['cells' => "«{$raw}» ({$who}, ".['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][(int) $dayIndex].') no es un horario válido: escríbelo así, 10:30-19:30.']);
+                    }
+                    $wanted[$staffId][(int) $dayIndex][$range[0].'|'.$range[1]] = $range;
+                }
+            }
+        }
+
+        $created = $deleted = 0;
+        foreach ($staffIds as $staffId) {
+            $existing = Shift::where('staff_id', $staffId)->whereBetween('date', [$weekStart->toDateString(), $weekStart->copy()->addDays(6)->toDateString()])->get();
+            for ($i = 0; $i < 7; $i++) {
+                $date = $weekStart->copy()->addDays($i)->toDateString();
+                $want = $wanted[$staffId][$i] ?? [];
+                foreach ($existing->filter(fn (Shift $x) => $x->date->toDateString() === $date) as $shift) {
+                    $key = $shift->startLabel().'|'.$shift->endLabel();
+                    if (isset($want[$key])) {
+                        unset($want[$key]); // ya existe igual: se conserva (con sus notas)
+                    } else {
+                        $shift->delete();
+                        $deleted++;
+                    }
+                }
+                foreach ($want as [$start, $end]) {
+                    Shift::create(['staff_id' => $staffId, 'date' => $date, 'start_time' => $start, 'end_time' => $end]);
+                    $created++;
+                }
+            }
+        }
+        AuditLog::record(auth()->id(), 'turno.planilla_semanal', 'Shift', 0, null, ['semana' => $weekStart->toDateString(), 'creados' => $created, 'eliminados' => $deleted]);
+
+        return redirect()->route('admin.shifts.sheet', ['date' => $weekStart->toDateString()])->with('status', "Planilla guardada ({$created} turnos nuevos, {$deleted} quitados).");
+    }
+
+    /** «10:30-19:30», «10:30 a 19:30» o «10-19» → ['10:30', '19:30'], o null si no se entiende. */
+    private function parseRange(string $raw): ?array
+    {
+        if (! preg_match('/^(\d{1,2})(?::(\d{2}))?\s*(?:-|–|a)\s*(\d{1,2})(?::(\d{2}))?$/u', trim($raw), $m)) {
+            return null;
+        }
+        [$h1, $m1, $h2, $m2] = [(int) $m[1], (int) ($m[2] ?? 0), (int) $m[3], (int) ($m[4] ?? 0)];
+        if ($h1 > 23 || $h2 > 23 || $m1 > 59 || $m2 > 59 || ($h1 === $h2 && $m1 === $m2)) {
+            return null;
+        }
+
+        return [sprintf('%02d:%02d', $h1, $m1), sprintf('%02d:%02d', $h2, $m2)];
+    }
 }

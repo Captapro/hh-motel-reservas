@@ -58,7 +58,7 @@
     </style>
 
     <h1>Turnos</h1>
-    <p class="sub">Calendario semanal por rol -- cada bloque dibuja su horario real. <a class="link" href="{{ route('admin.staff.index') }}">Administrar personal →</a></p>
+    <p class="sub">Calendario semanal por rol -- cada bloque dibuja su horario real. <a class="link" href="{{ route('admin.staff.index') }}">Administrar personal →</a> · <a class="link" href="{{ route('admin.shifts.sheet', ['date' => $weekStart->toDateString()]) }}"><strong>Llenar la semana en planilla →</strong></a> · <a class="link" href="{{ route('admin.shift_close.edit') }}">Cierre automático de turnos →</a></p>
     <div class="business-hours-legend">
         <span><span class="sw" style="border-color:#6fd39a;"></span>10:30 apertura</span>
         <span><span class="sw" style="border-color:#f2994a;"></span>22:30 cierre fin de semana</span>

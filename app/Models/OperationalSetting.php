@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
     'piso_1_enabled',
     'piso_2_norte_enabled', 'piso_2_sur_enabled',
     'piso_3_norte_enabled', 'piso_3_sur_enabled',
-    'conversations_since', 'aseo_needs_reception_confirm',
+    'conversations_since', 'aseo_needs_reception_confirm', 'shifts_auto_close',
 ])]
 class OperationalSetting extends Model
 {
@@ -26,6 +26,7 @@ class OperationalSetting extends Model
             'piso_3_sur_enabled' => 'boolean',
             'conversations_since' => 'datetime',
             'aseo_needs_reception_confirm' => 'boolean',
+            'shifts_auto_close' => 'boolean',
         ];
     }
 

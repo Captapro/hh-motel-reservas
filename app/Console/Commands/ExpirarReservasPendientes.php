@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Booking;
 use App\Services\Booking\CouponProofs;
+use App\Services\Booking\ShiftAutoCloser;
 use App\Services\Booking\InspectionPhotoStore;
 use App\Services\Integrations\CustomerActivityTags;
 use App\Services\Integrations\GhlAbandonedBookings;
@@ -28,7 +29,7 @@ class ExpirarReservasPendientes extends Command
 
     public const ERROR_KEY_PREFIX = 'jobs:reservas-expirar:error:';
 
-    public const STEPS = ['mercado_pago', 'expirar', 'rescate', 'opiniones', 'fotos', 'actividad', 'embudo_ghl', 'origen_anuncio', 'compras_whatsapp', 'cierre_playrooms'];
+    public const STEPS = ['mercado_pago', 'expirar', 'rescate', 'opiniones', 'fotos', 'actividad', 'embudo_ghl', 'origen_anuncio', 'compras_whatsapp', 'cierre_playrooms', 'cierre_turnos'];
 
     public function handle(GhlAbandonedBookings $abandoned, GhlReviewRequests $reviews, InspectionPhotoStore $photos, CouponProofs $proofs, CustomerActivityTags $activity, MercadoPagoReconciler $mercadoPago, GhlOpportunitySync $opportunities, RoomClosingLog $closing, GhlAdOrigin $adOrigins, MetaConversions $metaConversions): int
     {
@@ -44,6 +45,8 @@ class ExpirarReservasPendientes extends Command
                 $this->info("{$n} reserva(s) expirada(s).");
             }
         });
+        // Turnos abiertos: se cierran solos a la hora puesta en Admin → Cierre de turnos.
+        $this->step('cierre_turnos', fn () => ShiftAutoCloser::run());
         $this->step('rescate', fn () => $abandoned->run());
         $this->step('opiniones', fn () => $reviews->sendDue());
         // Fotos de inspección y de documentos de cupones de más de 30 días: se revisa una vez por hora.
