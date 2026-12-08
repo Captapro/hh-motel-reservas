@@ -358,6 +358,11 @@
         .compact .card-head b { font-size:14px; font-weight:650; letter-spacing:-.01em; }
         .compact .card .pill { font-family:inherit; font-size:9.5px; font-weight:700; letter-spacing:.05em; padding:2px 7px; background:transparent !important; border:1px solid currentColor; opacity:.85; }
         .compact .card .cat { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:500; opacity:.95; }
+        /* Todas las tarjetas de Ocupadas miden lo mismo: cada fila toma la altura de la más alta
+           y el contenido de cada tarjeta se ordena desde arriba (antes cada una medía lo suyo). */
+        .compact .page-grid .main-col .grid, .compact .grid { align-items:stretch !important; }
+        .compact .ocupadas .grid { grid-auto-rows:1fr; }
+        .compact .card { align-content:flex-start; box-sizing:border-box; }
         .compact .card .cat::before { content:''; width:6px; height:6px; border-radius:50%; background:currentColor; }
         .compact .card .eta { font-size:11px; color:#8a8a8a; }
         .compact .card .eta.overtime { color:#ffc233; }

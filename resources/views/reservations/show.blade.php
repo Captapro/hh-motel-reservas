@@ -577,10 +577,10 @@
                 <form method="POST" action="{{ route('bookings.guests.add', $booking->code) }}" class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                     @csrf
                     <div class="muted" style="width:100%;font-size:13px;">Acompañante que llegó después ({{ $booking->guests->count() }} de {{ max(0, $booking->guests_count - 1) }} registrados)</div>
-                    <input type="text" name="id_document" id="late-guest-rut" placeholder="RUT (opcional) — al escribirlo se completa el nombre" maxlength="20" style="flex:1 1 100%;">
-                    <input type="text" name="first_name" id="late-guest-first" placeholder="Nombre" required style="flex:1;min-width:120px;">
-                    <input type="text" name="last_name" id="late-guest-last" placeholder="Apellido" required style="flex:1;min-width:120px;">
-                    <button type="submit">Agregar</button>
+                    <input type="text" name="id_document" id="late-guest-rut" placeholder="RUT (opcional) — escríbelo o pasa el carnet por el lector" maxlength="20" style="flex:1 1 100%;">
+                    <input type="text" name="first_name" id="late-guest-first" class="guest-first" placeholder="Nombre" required autocomplete="off" style="flex:1;min-width:120px;">
+                    <input type="text" name="last_name" id="late-guest-last" class="guest-last" placeholder="Apellido" required autocomplete="off" style="flex:1;min-width:120px;">
+                    <button type="submit" id="late-guest-submit">Agregar</button>
                 </form>
                 <script>
                     (function () {
@@ -598,8 +598,23 @@
                                 if (d && d.first_name && !first.value.trim()) { first.value = d.first_name; last2.value = d.last_name || ''; }
                             }, 400);
                         });
+                    // Lector de carnet: el RUT del acompañante que llega se escanea aquí mismo.
+                        var holderRut = @json($booking->customer->rut);
+                        var known = @json($booking->guests->pluck('id_document')->filter()->map(fn ($d) => strtoupper(preg_replace('/[^0-9kK]/', '', $d)))->values());
+                        document.addEventListener('hh:id-scan', async function (e) {
+                            var card = e.detail, plain = card.rut.replace('-', '').toUpperCase();
+                            if (card.rut === holderRut) { hhIdScan.report(card, 'Es el titular de la reserva.'); return; }
+                            if (known.indexOf(plain) !== -1) { hhIdScan.report(card, 'Este acompañante ya está registrado.'); return; }
+                            var person = await hhIdScan.lookup(card.rut);
+                            rut.value = card.rut; last = card.rut;
+                            first.value = (person && person.first_name) || '';
+                            last2.value = (person && person.last_name) || '';
+                            if (first.value) { hhIdScan.report(card, 'Listo: ' + first.value + '. Revisa y presiona Agregar.'); document.getElementById('late-guest-submit').focus(); }
+                            else { first.focus(); hhIdScan.report(card, 'Acompañante nuevo: escribe nombre y apellido.'); }
+                        });
                     })();
                 </script>
+                @include('partials.name-suggest')
             @endif
 
             @if ($booking->guests->isNotEmpty() && $booking->guestsVisibleTo(auth()->user()))
