@@ -59,12 +59,8 @@ class MucamaAuthController extends Controller
         $request->session()->put('mucama_staff_id', $staff->id);
         $request->session()->regenerate();
 
-        // Si ya tenía un turno abierto (por ejemplo, volvió a loguearse sin
-        // haber cerrado sesión antes) no se abre uno nuevo -- un login =
-        // un turno, no uno por cada vez que entra a mirar algo.
-        if (! $staff->openShiftLog()) {
-            StaffShiftLog::create(['staff_id' => $staff->id, 'started_at' => now()]);
-        }
+        // El turno ya no empieza al entrar con el PIN: lo inicia la mucama escaneando
+        // el QR de inicio de ronda (MucamaShiftController).
 
         return redirect()->to($this->safeNext($validated['next'] ?? null));
     }
@@ -72,8 +68,9 @@ class MucamaAuthController extends Controller
     public function logout(Request $request): RedirectResponse
     {
         $staffId = $request->session()->get('mucama_staff_id');
-        if ($staffId) {
-            Staff::find($staffId)?->openShiftLog()?->update(['ended_at' => now()]);
+        // Con turno abierto no se sale así: hay que terminarlo escaneando el QR.
+        if ($staffId && Staff::find($staffId)?->openShiftLog()) {
+            return redirect()->route('rooms.qr.mucama_panel')->withErrors(['turno' => 'Para salir, termina tu turno escaneando el QR de inicio de ronda.']);
         }
 
         $request->session()->forget('mucama_staff_id');

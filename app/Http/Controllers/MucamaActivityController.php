@@ -45,21 +45,13 @@ class MucamaActivityController extends Controller
             ->get();
 
         $today = now('America/Santiago')->startOfDay();
-        // Además de "empezó hoy", incluye cualquier turno que siga abierto
-        // aunque haya empezado ayer -- si no, una mucama que entró antes de
-        // medianoche y sigue trabajando desaparece de esta tabla mientras
-        // el turno no se cierre.
-        $todayLogs = StaffShiftLog::with(['staff', 'user'])
-            ->where(fn ($q) => $q->where('started_at', '>=', $today)->orWhereNull('ended_at'))
-            ->orderByDesc('started_at')
-            ->get();
 
         $routesByStaff = $this->todaysRoutes($today);
 
         $open = RoomCleaning::with('room')->whereIn('staff_id', $mucamas->pluck('id'))->whereNull('finished_at')->get()->keyBy('staff_id');
 
         return view('mucamas.activity', [
-            'mucamas' => $mucamas, 'todayLogs' => $todayLogs, 'routesByStaff' => $routesByStaff,
+            'mucamas' => $mucamas, 'routesByStaff' => $routesByStaff,
             'cleanings' => $this->todaysCleanings($today), 'openCleanings' => $open, 'slowMinutes' => self::SLOW_CLEANING_MINUTES,
         ]);
     }

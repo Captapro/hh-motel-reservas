@@ -175,9 +175,11 @@
             </span>
             <span class="hh-subnav-group">
                 <a href="{{ route('admin.staff.index') }}" class="{{ request()->routeIs('admin.staff.*') ? 'hh-active' : '' }}">Personal</a>
+                <a href="{{ route('admin.shift_logs.index') }}" class="{{ request()->routeIs('admin.shift_logs.*') ? 'hh-active' : '' }}">Registro de turnos</a>
                 @if (auth()->user()?->isSoporte())
                     <a href="{{ route('admin.access.index') }}" class="{{ request()->routeIs('admin.access.*') ? 'hh-active' : '' }}">Perfiles y accesos</a>
                     <a href="{{ route('admin.activity.index') }}" class="{{ request()->routeIs('admin.activity.*') ? 'hh-active' : '' }}">Actividad y accesos</a>
+                    <a href="{{ route('admin.mucama_settings.edit') }}" class="{{ request()->routeIs('admin.mucama_settings.*') ? 'hh-active' : '' }}">Ajustes de mucamas</a>
                 @endif
                 <a href="{{ route('admin.help.index') }}" class="{{ request()->routeIs('admin.help.*') ? 'hh-active' : '' }}">Asistente de ayuda</a>
             </span>

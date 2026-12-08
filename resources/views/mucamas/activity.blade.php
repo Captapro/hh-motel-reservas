@@ -138,24 +138,7 @@
         </table>
     @endif
 
-    <h2 class="section">Registro de turnos de hoy</h2>
-    @if ($todayLogs->isEmpty())
-        <p class="empty">Todavía no hay entradas registradas hoy.</p>
-    @else
-        <table class="log-table">
-            <thead><tr><th>Quién</th><th>Entrada</th><th>Salida</th><th>Duración</th></tr></thead>
-            <tbody>
-                @foreach ($todayLogs as $log)
-                    <tr>
-                        <td>{{ $log->staff->name ?? $log->user->name }}{{ $log->user ? ' (anfitrión)' : '' }}</td>
-                        <td>{{ $log->started_at->timezone('America/Santiago')->format('H:i') }}</td>
-                        <td class="{{ $log->ended_at ? '' : 'open' }}">{{ $log->ended_at ? $log->ended_at->timezone('America/Santiago')->format('H:i') : 'En turno' }}</td>
-                        <td>{{ intdiv($log->durationMinutes(), 60) }}h {{ str_pad($log->durationMinutes() % 60, 2, '0', STR_PAD_LEFT) }}min</td>
-                    </tr>
-                @endforeach
-            </tbody>
-        </table>
-    @endif
+    <p class="sub" style="margin-top:26px;">El registro de entradas y salidas de turno está en <a href="{{ route('admin.shift_logs.index') }}" style="color:#ff7918;">Admin → Registro de turnos</a>.</p>
 </div>
 <script>
     // Polling liviano (sin websockets/broadcasting) -- cada pocos segundos

@@ -42,6 +42,8 @@ class RoomQrController extends Controller
                 AuditLog::record(null, 'habitacion.qr_visita', 'Room', $room->id, null, ['staff_id' => $mucama->id, 'staff_name' => $mucama->name]);
             }
             $mucama->update(['last_qr_room_id' => $room->id, 'last_qr_seen_at' => now()]);
+            // Abrir el QR de la puerta con la cámara del teléfono también vale como escaneo para empezar/terminar el aseo.
+            $request->session()->put('mucama_qr_at.'.$room->id, now()->timestamp);
         }
 
         $status = $board->statusFor($room);
@@ -54,6 +56,7 @@ class RoomQrController extends Controller
             'nextBooking' => $status['next_booking'],
             'occupancy' => $status['occupancy'],
             'hasValidScan' => $hasValidScan,
+            'mucamaOpenHere' => $mucama ? RoomCleaning::where('room_id', $room->id)->where('staff_id', $mucama->id)->whereNull('finished_at')->exists() : true,
         ]);
     }
 
@@ -169,6 +172,9 @@ class RoomQrController extends Controller
         if ($room->aseo_reported_at) {
             return back()->with('status', 'Ya estaba reportada -- recepción todavía tiene que confirmarla.');
         }
+        if (! MucamaWorkController::hasScanned($request, $room)) {
+            return back()->withErrors(['pin' => 'Escanea de nuevo el QR de la puerta de '.$room->name.' para reportar el aseo.']);
+        }
 
         /** @var Staff $mucama */
         $mucama = $request->attributes->get('mucama');
@@ -182,7 +188,9 @@ class RoomQrController extends Controller
             'staff_id' => $mucama->id,
         ]);
 
-        return redirect()->route('rooms.qr.show', $room)->with('status', '¡Gracias, '.$mucama->name.'! Recepción ya puede confirmarlo.');
+        $released = \App\Services\Booking\AseoAutoConfirm::releaseIfOff($room, $mucama->name, $mucama->id);
+
+        return redirect()->route('rooms.qr.show', $room)->with('status', '¡Gracias, '.$mucama->name.'! '.($released ? 'El Playroom ya quedó disponible.' : 'Recepción ya puede confirmarlo.'));
     }
 
     /**
@@ -210,6 +218,7 @@ class RoomQrController extends Controller
         $open = RoomCleaning::with(['room', 'staff'])->whereNull('finished_at')->get();
 
         return view('rooms.qr-mucama-panel', [
+            'shift' => $mucama->openShiftLog(),
             'current' => $open->firstWhere('staff_id', $mucama->id),
             'openByRoom' => $open->where('staff_id', '!=', $mucama->id)->keyBy('room_id'),
             'doneToday' => RoomCleaning::where('staff_id', $mucama->id)->whereNotNull('finished_at')

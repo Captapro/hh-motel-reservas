@@ -7,18 +7,58 @@ use App\Models\Room;
 use App\Models\RoomCleaning;
 use App\Models\ShiftNote;
 use App\Models\Staff;
+use App\Services\Booking\AseoAutoConfirm;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 /** Lo que la mucama hace desde su panel: empezar y terminar aseos, y dejar novedades. */
 class MucamaWorkController extends Controller
 {
+    /** Cuánto vale un escaneo del QR de la puerta para empezar o terminar un aseo. */
+    public const SCAN_SECONDS = 300;
+
+    /** Cámara que pide escanear el QR de la puerta de ESTE Playroom antes de empezar o terminar. */
+    public function scan(Request $request, Room $room, string $accion): View
+    {
+        return view('rooms.qr-mucama-scan', [
+            'title' => ($accion === 'empezar' ? 'Empezar' : 'Terminar').' aseo · '.$room->name,
+            'subtitle' => 'Escanea el código QR pegado en la puerta de <strong>'.e($room->name).'</strong> para '.$accion.' el aseo.',
+            'expectPattern' => '^/qr/habitacion/(\\d+)$',
+            'expectId' => (string) $room->id,
+            'wrongText' => 'Ese es el QR de otro Playroom. Busca el de '.$room->name.'.',
+            'confirmUrl' => route('mucamas.work.scan.confirm', $room),
+            'formAction' => route($accion === 'empezar' ? 'mucamas.work.start' : 'mucamas.work.finish', $room),
+        ]);
+    }
+
+    /** Marca en la sesión que esta mucama escaneó el QR de esta puerta hace un momento. */
+    public function confirmScan(Request $request, Room $room): JsonResponse
+    {
+        $request->session()->put('mucama_qr_at.'.$room->id, now()->timestamp);
+        $mucama = $this->mucama($request);
+        AuditLog::record(null, 'aseo.escaneo_qr', 'Room', $room->id, null, ['staff_id' => $mucama->id, 'staff_name' => $mucama->name]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    public static function hasScanned(Request $request, Room $room): bool
+    {
+        $at = $request->session()->get('mucama_qr_at.'.$room->id);
+
+        return $at && (now()->timestamp - $at) <= self::SCAN_SECONDS;
+    }
+
     public function start(Request $request, Room $room): RedirectResponse
     {
         $mucama = $this->mucama($request);
         $panel = redirect()->route('rooms.qr.mucama_panel');
 
+        if (! self::hasScanned($request, $room)) {
+            return redirect()->route('mucamas.work.scan', [$room, 'empezar'])->withErrors(['aseo' => 'Escanea el QR de la puerta de '.$room->name.' para empezar.']);
+        }
         if ($room->operational_status !== 'aseo' || $room->aseo_reported_at) {
             return $panel->withErrors(['aseo' => $room->name.' ya no está esperando aseo.']);
         }
@@ -30,6 +70,7 @@ class MucamaWorkController extends Controller
         }
 
         RoomCleaning::create(['room_id' => $room->id, 'staff_id' => $mucama->id, 'started_at' => now()]);
+        $request->session()->forget('mucama_qr_at.'.$room->id);
 
         return $panel->with('status', 'Aseo de '.$room->name.' iniciado.');
     }
@@ -43,6 +84,10 @@ class MucamaWorkController extends Controller
         if (! $cleaning) {
             return $panel->withErrors(['aseo' => 'No tienes un aseo abierto en '.$room->name.'.']);
         }
+        if (! self::hasScanned($request, $room)) {
+            return redirect()->route('mucamas.work.scan', [$room, 'terminar'])->withErrors(['aseo' => 'Escanea el QR de la puerta de '.$room->name.' para terminar.']);
+        }
+        $request->session()->forget('mucama_qr_at.'.$room->id);
 
         $cleaning->update(['finished_at' => now()]);
 
@@ -55,7 +100,9 @@ class MucamaWorkController extends Controller
             ]);
         }
 
-        return $panel->with('status', '¡Listo! Aseo de '.$room->name.' terminado en '.$cleaning->minutes().' min. Recepción lo confirma.');
+        $released = AseoAutoConfirm::releaseIfOff($room, $mucama->name, $mucama->id);
+
+        return $panel->with('status', '¡Listo! Aseo de '.$room->name.' terminado en '.$cleaning->minutes().' min.'.($released ? ' El Playroom ya quedó disponible.' : ' Recepción lo confirma.'));
     }
 
     public function note(Request $request): RedirectResponse

@@ -64,11 +64,24 @@
 <body>
     <div class="top">
         <span>HH MOTEL · Aseo</span>
-        <form method="POST" action="{{ route('mucamas.logout') }}">@csrf<button type="submit">Salir</button></form>
+        @if ($shift)
+            <a href="{{ route('mucamas.shift.scan', 'terminar') }}" style="color:#fff;font-weight:700;font-size:13px;text-decoration:none;">📷 Terminar turno</a>
+        @else
+            <form method="POST" action="{{ route('mucamas.logout') }}">@csrf<button type="submit">Salir</button></form>
+        @endif
     </div>
     <div class="wrap">
         <h1>Hola, {{ $mucama->name }}</h1>
         <p class="lead">Empieza un Playroom y termínalo aquí: el tiempo queda registrado.</p>
+
+        @if (! $shift)
+            <div class="note" style="border-left-color:#dc2626;background:#fef2f2;">
+                <strong>Aún no inicias tu turno.</strong>
+                <a class="go full" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px;" href="{{ route('mucamas.shift.scan', 'iniciar') }}">📷 Escanear QR para iniciar turno</a>
+            </div>
+        @else
+            <p class="meta" style="margin:0 0 10px;">🟢 En turno desde {{ $shift->started_at->timezone('America/Santiago')->format('H:i') }}</p>
+        @endif
 
         @if (session('status'))<div class="banner">{{ session('status') }}</div>@endif
         @if ($errors->any())<div class="errors">{{ $errors->first() }}</div>@endif
@@ -86,10 +99,7 @@
                 <small>Limpiando ahora</small>
                 <h3>{{ $current->room->name }}</h3>
                 <div class="timer" id="timer" data-start="{{ $current->started_at->timestamp }}">00:00</div>
-                <form method="POST" action="{{ route('mucamas.work.finish', $current->room) }}">
-                    @csrf
-                    <button class="go full" type="submit">Terminar aseo</button>
-                </form>
+                <a class="go full" style="display:flex;align-items:center;justify-content:center;text-decoration:none;" href="{{ route('mucamas.work.scan', [$current->room, 'terminar']) }}">📷 Escanear QR para terminar</a>
             </div>
         @endif
 
@@ -155,10 +165,11 @@
                         @else<div class="meta">Sin reserva próxima</div>@endif
                         @if ($busy)<div class="meta">{{ $busy->staff->name }} lo está limpiando</div>@endif
                     </div>
-                    <form method="POST" action="{{ route('mucamas.work.start', $room) }}" style="margin:0;">
-                        @csrf
-                        <button class="go" type="submit" @disabled($current || $busy)>Empezar</button>
-                    </form>
+                    @if ($current || $busy)
+                        <button class="go" type="button" disabled>Empezar</button>
+                    @else
+                        <a class="go" style="display:flex;align-items:center;text-decoration:none;" href="{{ route('mucamas.work.scan', [$room, 'empezar']) }}">📷 Escanear</a>
+                    @endif
                 </div>
             </div>
         @empty

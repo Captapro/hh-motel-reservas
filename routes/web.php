@@ -156,6 +156,12 @@ Route::get('/qr/habitacion/{room}', [RoomQrController::class, 'show'])->name('ro
 Route::get('/qr/habitacion/{room}/imagen.png', [RoomQrController::class, 'image'])->name('rooms.qr.image');
 Route::post('/qr/habitacion/{room}/aseo', [RoomQrController::class, 'reportAseo'])->middleware(['throttle:20,1,rooms.qr.report_aseo', 'mucama'])->name('rooms.qr.report_aseo');
 Route::post('/qr/habitacion/{room}/confirmar', [RoomQrController::class, 'confirmRoomReady'])->middleware(['throttle:20,1,rooms.qr.confirm_ready', 'mucama'])->name('rooms.qr.confirm_ready');
+Route::get('/qr/mucamas/turno/{accion}/escanear', [App\Http\Controllers\MucamaShiftController::class, 'scan'])->where('accion', 'iniciar|terminar')->middleware('mucama')->name('mucamas.shift.scan');
+Route::post('/qr/mucamas/turno/escaneo', [App\Http\Controllers\MucamaShiftController::class, 'confirmScan'])->middleware(['throttle:30,1,mucamas.shift.scan.confirm', 'mucama'])->name('mucamas.shift.scan.confirm');
+Route::post('/qr/mucamas/turno/iniciar', [App\Http\Controllers\MucamaShiftController::class, 'start'])->middleware(['throttle:30,1,mucamas.shift.start', 'mucama'])->name('mucamas.shift.start');
+Route::post('/qr/mucamas/turno/terminar', [App\Http\Controllers\MucamaShiftController::class, 'end'])->middleware(['throttle:30,1,mucamas.shift.end', 'mucama'])->name('mucamas.shift.end');
+Route::get('/qr/mucamas/aseo/{room}/escanear/{accion}', [MucamaWorkController::class, 'scan'])->where('accion', 'empezar|terminar')->middleware('mucama')->name('mucamas.work.scan');
+Route::post('/qr/mucamas/aseo/{room}/escaneo', [MucamaWorkController::class, 'confirmScan'])->middleware(['throttle:30,1,mucamas.work.scan.confirm', 'mucama'])->name('mucamas.work.scan.confirm');
 Route::post('/qr/mucamas/aseo/{room}/empezar', [MucamaWorkController::class, 'start'])->middleware(['throttle:30,1,mucamas.work.start', 'mucama'])->name('mucamas.work.start');
 Route::post('/qr/mucamas/aseo/{room}/terminar', [MucamaWorkController::class, 'finish'])->middleware(['throttle:30,1,mucamas.work.finish', 'mucama'])->name('mucamas.work.finish');
 Route::post('/qr/mucamas/novedad', [MucamaWorkController::class, 'note'])->middleware(['throttle:20,1,mucamas.note', 'mucama'])->name('mucamas.work.note');
@@ -496,6 +502,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::post('/venta-pasada', [PastSaleController::class, 'store'])->name('past_sales.store');
         Route::post('/venta-pasada/consumo', [PastSaleController::class, 'storeAddon'])->name('past_sales.addon');
         Route::get('/personal', [StaffController::class, 'index'])->name('staff.index');
+        Route::get('/registro-turnos', [App\Http\Controllers\Admin\ShiftLogController::class, 'index'])->name('shift_logs.index');
         Route::post('/personal', [StaffController::class, 'store'])->name('staff.store');
         Route::put('/personal/{staff}', [StaffController::class, 'update'])->name('staff.update');
         Route::delete('/personal/{staff}', [StaffController::class, 'destroy'])->name('staff.destroy');
@@ -506,6 +513,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
 
         Route::get('/accesos', [AccessController::class, 'index'])->middleware('role:soporte')->name('access.index');
         Route::put('/accesos', [AccessController::class, 'update'])->middleware('role:soporte')->name('access.update');
+        Route::get('/ajustes-mucamas', [App\Http\Controllers\Admin\MucamaSettingsController::class, 'edit'])->middleware('role:soporte')->name('mucama_settings.edit');
+        Route::put('/ajustes-mucamas', [App\Http\Controllers\Admin\MucamaSettingsController::class, 'update'])->middleware('role:soporte')->name('mucama_settings.update');
         Route::get('/actividad', [App\Http\Controllers\Admin\ActivityController::class, 'index'])->middleware('role:soporte')->name('activity.index');
         Route::post('/cuentas', [AccountController::class, 'store'])->name('accounts.store');
         Route::put('/cuentas/{user}', [AccountController::class, 'update'])->name('accounts.update');

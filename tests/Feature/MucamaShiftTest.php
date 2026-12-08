@@ -94,4 +94,64 @@ class MucamaShiftTest extends TestCase
         $this->assertNull(RoomCleaning::find($cleaning->id));
         $this->assertNotNull(Room::find($room->id));
     }
+
+    public function test_start_and_finish_cleaning_require_scanning_the_door_qr(): void
+    {
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        $cat = \App\Models\RoomCategory::create(['name' => 'T', 'slug' => 't', 'description' => '', 'capacity' => 2]);
+        $room = Room::create(['room_category_id' => $cat->id, 'name' => '301']);
+        $room->forceFill(['operational_status' => 'aseo'])->save();
+        $this->withSession(['mucama_staff_id' => $mucama->id]);
+
+        // Sin escanear no empieza, y la manda a la cámara.
+        $this->post(route('mucamas.work.start', $room))->assertRedirect(route('mucamas.work.scan', [$room, 'empezar']));
+        $this->assertSame(0, RoomCleaning::count());
+
+        $this->post(route('mucamas.work.scan.confirm', $room))->assertOk();
+        $this->post(route('mucamas.work.start', $room))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->assertSame(1, RoomCleaning::whereNull('finished_at')->count());
+
+        // El escaneo se gasta: para terminar hay que volver a escanear.
+        $this->post(route('mucamas.work.finish', $room))->assertRedirect(route('mucamas.work.scan', [$room, 'terminar']));
+        $this->assertSame(1, RoomCleaning::whereNull('finished_at')->count());
+
+        $this->post(route('mucamas.work.scan.confirm', $room))->assertOk();
+        $this->post(route('mucamas.work.finish', $room));
+        $this->assertSame(0, RoomCleaning::whereNull('finished_at')->count());
+
+        $this->get(route('mucamas.work.scan', [$room, 'empezar']))->assertOk()->assertSee('301');
+    }
+
+    public function test_shift_starts_and_ends_only_by_scanning_the_general_qr(): void
+    {
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        $this->withSession(['mucama_staff_id' => $mucama->id]);
+
+        $this->get(route('mucamas.shift.scan', 'iniciar'))->assertOk()->assertSee('Iniciar turno');
+        $this->post(route('mucamas.shift.start'))->assertRedirect(route('mucamas.shift.scan', 'iniciar'));
+        $this->assertNull($mucama->openShiftLog());
+
+        $this->post(route('mucamas.shift.scan.confirm'))->assertOk();
+        $this->post(route('mucamas.shift.start'))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->assertNotNull($mucama->fresh()->openShiftLog());
+
+        // Con turno abierto no se puede salir sin terminarlo con el QR.
+        $this->post(route('mucamas.logout'))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->assertNotNull($mucama->fresh()->openShiftLog());
+
+        $this->post(route('mucamas.shift.end'))->assertRedirect(route('mucamas.shift.scan', 'terminar'));
+        $this->post(route('mucamas.shift.scan.confirm'))->assertOk();
+        $this->post(route('mucamas.shift.end'))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->assertNull($mucama->fresh()->openShiftLog());
+    }
+
+    public function test_shift_log_has_its_own_section_and_the_activity_page_no_longer_lists_it(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        StaffShiftLog::create(['staff_id' => $mucama->id, 'started_at' => now()->subHour()]);
+
+        $this->get(route('admin.shift_logs.index'))->assertOk()->assertSee('Registro de turnos')->assertSee('Ana')->assertSee('En turno');
+        $this->get(route('mucamas.activity'))->assertOk()->assertDontSee('Registro de turnos de hoy');
+    }
 }

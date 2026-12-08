@@ -29,6 +29,11 @@ class RoomAseoReactivationTest extends TestCase
     {
         parent::setUp();
         $this->assertSame('sqlite', DB::connection()->getDriverName());
+        \Illuminate\Support\Facades\Schema::create('operational_settings', function ($t) {
+            $t->id();
+            $t->boolean('aseo_needs_reception_confirm')->default(true);
+            $t->timestamps();
+        });
         foreach ([
             '0001_01_01_000000_create_users_table.php',
             '2026_08_18_120001_add_role_to_users_table.php',
@@ -123,7 +128,7 @@ class RoomAseoReactivationTest extends TestCase
     {
         $mucama = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
 
-        $response = $this->withSession(['mucama_staff_id' => $mucama->id])
+        $response = $this->withSession(['mucama_staff_id' => $mucama->id, 'mucama_qr_at.'.$this->room->id => now()->timestamp])
             ->post("/qr/habitacion/{$this->room->id}/aseo");
 
         $response->assertRedirect();
@@ -271,29 +276,27 @@ class RoomAseoReactivationTest extends TestCase
      * (StaffShiftLog) -- distinto del horario planificado (Shift). Un
      * segundo login sin haber cerrado sesión antes no abre un turno nuevo.
      */
-    public function test_login_opens_a_shift_log_and_logout_closes_it(): void
+    public function test_login_no_longer_opens_a_shift_and_logout_is_blocked_while_one_is_open(): void
     {
         $mucama = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
 
+        // Entrar con el PIN no abre turno: lo abre el escaneo del QR de inicio de ronda.
         $this->post('/qr/mucamas/entrar', ['staff_id' => $mucama->id, 'pin' => '1234']);
-        $this->assertNotNull($mucama->openShiftLog());
-
-        // Un segundo login (por ejemplo, la sesión expiró en el celular pero
-        // no cerró sesión a propósito) no abre un turno duplicado.
-        $this->post('/qr/mucamas/entrar', ['staff_id' => $mucama->id, 'pin' => '1234']);
-        $this->assertSame(1, StaffShiftLog::where('staff_id', $mucama->id)->count());
-
-        $this->withSession(['mucama_staff_id' => $mucama->id])->post('/qr/mucamas/salir');
-
         $this->assertNull($mucama->openShiftLog());
-        $log = StaffShiftLog::where('staff_id', $mucama->id)->firstOrFail();
-        $this->assertNotNull($log->ended_at);
+
+        // Sin turno abierto, salir funciona normal.
+        $this->withSession(['mucama_staff_id' => $mucama->id])->post('/qr/mucamas/salir')->assertRedirect(route('mucamas.login'));
+
+        // Con turno abierto, salir se bloquea.
+        StaffShiftLog::create(['staff_id' => $mucama->id, 'started_at' => now()]);
+        $this->withSession(['mucama_staff_id' => $mucama->id])->post('/qr/mucamas/salir')->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->assertNotNull($mucama->openShiftLog());
     }
 
     public function test_reception_just_confirms_who_cleaned_when_the_maid_reported_with_her_pin(): void
     {
         $mucama = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
-        $this->withSession(['mucama_staff_id' => $mucama->id])->post("/qr/habitacion/{$this->room->id}/aseo");
+        $this->withSession(['mucama_staff_id' => $mucama->id, 'mucama_qr_at.'.$this->room->id => now()->timestamp])->post("/qr/habitacion/{$this->room->id}/aseo");
 
         // Sin elegir a nadie: el PIN ya dijo quién hizo el aseo.
         $this->actingAs(User::factory()->create(['role' => 'recepcion']));
@@ -310,16 +313,16 @@ class RoomAseoReactivationTest extends TestCase
         $session = ['mucama_staff_id' => $mucama->id];
         $other = Room::create(['room_category_id' => $this->room->room_category_id, 'name' => 'PLUS 999', 'operational_status' => 'aseo']);
 
-        $this->withSession($session)->post(route('mucamas.work.start', $this->room))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->withSession($session + ['mucama_qr_at.'.$this->room->id => now()->timestamp])->post(route('mucamas.work.start', $this->room))->assertRedirect(route('rooms.qr.mucama_panel'));
         $cleaning = RoomCleaning::sole();
         $this->assertNull($cleaning->finished_at);
 
         // Un aseo a la vez.
-        $this->withSession($session)->post(route('mucamas.work.start', $other))->assertSessionHasErrors('aseo');
+        $this->withSession($session + ['mucama_qr_at.'.$other->id => now()->timestamp])->post(route('mucamas.work.start', $other))->assertSessionHasErrors('aseo');
         $this->assertSame(1, RoomCleaning::count());
 
         $this->travel(25)->minutes();
-        $this->withSession($session)->post(route('mucamas.work.finish', $this->room))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->withSession($session + ['mucama_qr_at.'.$this->room->id => now()->timestamp])->post(route('mucamas.work.finish', $this->room))->assertRedirect(route('rooms.qr.mucama_panel'));
         $this->assertSame(25, $cleaning->fresh()->minutes());
         $this->assertSame('Ana Mucama', $this->room->fresh()->aseo_reported_by);
 
@@ -578,5 +581,25 @@ class RoomAseoReactivationTest extends TestCase
         $notice = \App\Models\StaffNotice::sole();
         $this->assertSame('administracion', $notice->audience);
         $this->assertSame('GO 101 necesita mantención. Inspección de Ana: Fuga en la ducha', $notice->body);
+    }
+
+    public function test_room_is_released_on_finish_only_when_reception_confirmation_is_off(): void
+    {
+        $mucama = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
+        $session = ['mucama_staff_id' => $mucama->id, 'mucama_qr_at.'.$this->room->id => now()->timestamp];
+        RoomCleaning::create(['room_id' => $this->room->id, 'staff_id' => $mucama->id, 'started_at' => now()->subMinutes(20)]);
+
+        // Encendido (por defecto): queda esperando a recepción.
+        $this->withSession($session)->post(route('mucamas.work.finish', $this->room));
+        $this->assertSame('aseo', $this->room->fresh()->operational_status);
+        $this->assertNotNull($this->room->fresh()->aseo_reported_at);
+
+        // Apagado: la siguiente vez queda disponible sola.
+        \App\Models\OperationalSetting::current()->update(['aseo_needs_reception_confirm' => false]);
+        $this->room->update(['operational_status' => 'aseo', 'aseo_reported_by' => null, 'aseo_reported_at' => null]);
+        RoomCleaning::create(['room_id' => $this->room->id, 'staff_id' => $mucama->id, 'started_at' => now()->subMinutes(10)]);
+        $this->withSession($session)->post(route('mucamas.work.finish', $this->room));
+        $this->assertSame('activa', $this->room->fresh()->operational_status);
+        $this->assertNull($this->room->fresh()->aseo_reported_at);
     }
 }
