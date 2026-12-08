@@ -546,8 +546,9 @@ class BookingIntegrityTest extends TestCase
         $this->actingAs($user)->post(route('bookings.checkin', $booking->code), ['guests_later' => '1'])->assertSessionHasNoErrors();
         $this->assertSame('CHECK_IN', $booking->fresh()->booking_status);
 
-        $this->actingAs($user)->post(route('bookings.guests.add', $booking->code), ['name' => 'Ana Prueba', 'id_document' => '11111111-1'])->assertSessionHasNoErrors();
+        $this->actingAs($user)->post(route('bookings.guests.add', $booking->code), ['first_name' => 'Ana', 'last_name' => 'Prueba', 'id_document' => '11111111-1'])->assertSessionHasNoErrors();
         $this->assertSame(1, $booking->fresh()->guests()->count());
+        $this->assertSame('Ana Prueba', $booking->fresh()->guests()->first()->name);
     }
 
     public function test_administrator_can_undo_a_wrong_check_in_but_reception_cannot(): void

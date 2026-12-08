@@ -442,8 +442,9 @@ class BookingCheckInController extends Controller
         if (! $booking->checked_in_at || $booking->checked_out_at || in_array($booking->booking_status, self::TERMINAL, true)) {
             return back()->withErrors(['guest' => 'Solo se pueden agregar acompañantes mientras la reserva está en curso.']);
         }
-        $v = $request->validate(['name' => ['required', 'string', 'max:120'], 'id_document' => ['nullable', 'string', 'max:20']]);
-        $guest = BookingGuest::create(['booking_id' => $booking->id, 'name' => trim($v['name']), 'id_document' => filled($v['id_document'] ?? null) ? mb_strtoupper(trim($v['id_document'])) : null]);
+        $v = $request->validate(['name' => ['required_without:first_name', 'nullable', 'string', 'max:120'], 'first_name' => ['nullable', 'string', 'max:60'], 'last_name' => ['nullable', 'string', 'max:60'], 'id_document' => ['nullable', 'string', 'max:20']]);
+        $fullName = trim(($v['first_name'] ?? '').' '.($v['last_name'] ?? '')) ?: trim($v['name'] ?? '');
+        $guest = BookingGuest::create(['booking_id' => $booking->id, 'name' => $fullName, 'id_document' => filled($v['id_document'] ?? null) ? mb_strtoupper(trim($v['id_document'])) : null]);
         AuditLog::record(auth()->id(), 'reserva.acompanante_agregado', 'Booking', $booking->id, null, ['guest_id' => $guest->id]);
 
         return back()->with('status', 'Acompañante registrado.');

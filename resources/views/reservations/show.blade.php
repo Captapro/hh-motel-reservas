@@ -577,10 +577,29 @@
                 <form method="POST" action="{{ route('bookings.guests.add', $booking->code) }}" class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                     @csrf
                     <div class="muted" style="width:100%;font-size:13px;">Acompañante que llegó después ({{ $booking->guests->count() }} de {{ max(0, $booking->guests_count - 1) }} registrados)</div>
-                    <input type="text" name="name" placeholder="Nombre y apellido" required style="flex:2;min-width:140px;">
-                    <input type="text" name="id_document" placeholder="RUT o pasaporte (opcional)" style="flex:1;min-width:120px;">
+                    <input type="text" name="id_document" id="late-guest-rut" placeholder="RUT (opcional) — al escribirlo se completa el nombre" maxlength="20" style="flex:1 1 100%;">
+                    <input type="text" name="first_name" id="late-guest-first" placeholder="Nombre" required style="flex:1;min-width:120px;">
+                    <input type="text" name="last_name" id="late-guest-last" placeholder="Apellido" required style="flex:1;min-width:120px;">
                     <button type="submit">Agregar</button>
                 </form>
+                <script>
+                    (function () {
+                        var rut = document.getElementById('late-guest-rut'), first = document.getElementById('late-guest-first'), last2 = document.getElementById('late-guest-last');
+                        function fmt(raw) { var v = (raw || '').trim(); if (!/^[0-9.\-kK\s]*$/.test(v)) return v; var c = v.toUpperCase().replace(/[^0-9K]/g, ''); return c.length < 2 ? c : c.slice(0, -1) + '-' + c.slice(-1); }
+                        function ok(raw) { var c = (raw || '').toUpperCase().replace(/[^0-9K]/g, ''); if (c.length < 8) return false; var b = c.slice(0, -1), dv = c.slice(-1), s = 0, m = 2; for (var i = b.length - 1; i >= 0; i--) { s += Number(b[i]) * m; m = m === 7 ? 2 : m + 1; } var r = 11 - (s % 11); return dv === (r === 11 ? '0' : r === 10 ? 'K' : String(r)); }
+                        var t, last = '';
+                        rut.addEventListener('input', function () {
+                            rut.value = fmt(rut.value); clearTimeout(t);
+                            var v = rut.value.trim(); if (!ok(v) || v === last) return;
+                            t = setTimeout(async function () {
+                                last = v;
+                                var r = await fetch('{{ route('customers.lookup') }}?rut=' + encodeURIComponent(v), { headers: { 'Accept': 'application/json' } }).catch(function () { return null; });
+                                var d = r && r.ok ? await r.json() : null;
+                                if (d && d.first_name && !first.value.trim()) { first.value = d.first_name; last2.value = d.last_name || ''; }
+                            }, 400);
+                        });
+                    })();
+                </script>
             @endif
 
             @if ($booking->guests->isNotEmpty() && $booking->guestsVisibleTo(auth()->user()))

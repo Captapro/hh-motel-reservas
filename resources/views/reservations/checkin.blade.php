@@ -360,6 +360,30 @@
     <script>
         // RUT con guion automatico: al tipear 154278885 queda 15427888-5.
         // Solo si parece RUT (digitos y K); un pasaporte se deja como esta.
+        // RUT válido (módulo 11) y búsqueda del nombre: apenas el RUT está completo se rellena el nombre.
+        function hhRutIsValid(raw) {
+            const clean = (raw || '').toUpperCase().replace(/[^0-9K]/g, '');
+            if (clean.length < 8) return false;
+            const body = clean.slice(0, -1), dv = clean.slice(-1);
+            let sum = 0, mult = 2;
+            for (let i = body.length - 1; i >= 0; i--) { sum += Number(body[i]) * mult; mult = mult === 7 ? 2 : mult + 1; }
+            const rem = 11 - (sum % 11);
+            return dv === (rem === 11 ? '0' : rem === 10 ? 'K' : String(rem));
+        }
+        function hhNameByRut(rutInput, fill) {
+            let timer, last = '';
+            rutInput.addEventListener('input', function () {
+                clearTimeout(timer);
+                const rut = rutInput.value.trim();
+                if (!hhRutIsValid(rut) || rut === last) return;
+                timer = setTimeout(async function () {
+                    last = rut;
+                    const r = await fetch('{{ route('customers.lookup') }}?rut=' + encodeURIComponent(rut), { headers: { 'Accept': 'application/json' } }).catch(function () { return null; });
+                    const d = r && r.ok ? await r.json() : null;
+                    if (d && d.first_name && rutInput.value.trim() === rut) fill(d.first_name, d.last_name || '');
+                }, 400);
+            });
+        }
         function hhRutFormat(raw) {
             const v = (raw || '').trim();
             if (!/^[0-9.\-kK\s]*$/.test(v)) return v;
@@ -406,6 +430,7 @@
             docInput.value = doc || '';
             docInput.addEventListener('input', function () { docInput.value = hhRutFormat(docInput.value); });
             docInput.style.flex = '1 1 100%';
+            hhNameByRut(docInput, function (f, l) { if (!firstInput.value.trim()) { firstInput.value = f; lastInput.value = l; hhSyncGuestNames(); } });
             const removeBtn = document.createElement('button');
             removeBtn.type = 'button';
             removeBtn.className = 'guest-remove';
