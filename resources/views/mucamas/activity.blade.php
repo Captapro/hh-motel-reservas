@@ -29,6 +29,9 @@
         .status-tag.reported { background:#0f2b22; color:#6ee7b7; }
         .status-tag.done { background:#1a2a1a; color:#7fbf8f; }
         .status-tag.none { background:#262626; color:#888; }
+        .clean-now { margin-top:5px; font-size:12.5px; font-weight:700; color:#e8a23f; }
+        .clean-now.slow { color:#ff6b6b; }
+        .clean-free { margin-top:5px; font-size:12px; color:#6ee7b7; }
         .shift-tag { display:inline-block; margin-top:4px; font-size:11px; }
         .shift-tag.on { color:#6ee7b7; }
         .shift-tag.off { color:#777; }
@@ -53,6 +56,7 @@
 <div class="toast-wrap" id="toast-wrap"></div>
 <div class="page-inner">
     @include('partials.aseo-tabs')
+    @if (session('status'))<div class="toast" style="max-width:none;margin-bottom:14px;">{{ session('status') }}</div>@endif
     <h1>HH MOTEL — Dónde están las mucamas</h1>
     <p class="sub">Solo las mucamas en turno ahora · último Playroom que cada una escaneó por QR y cuándo · se avisa solo, sin recargar · <a href="{{ route('mucamas.activity') }}" style="color:#ff7918;">actualizar ahora</a></p>
 
@@ -75,7 +79,9 @@
                     @if ($mucama->lastQrRoom)
                         <div class="room">{{ $mucama->lastQrRoom->name }} <span style="color:#999; font-weight:500;">· {{ $mucama->lastQrRoom->category->name }}</span></div>
                         <div class="ago">hace {{ $mucama->last_qr_seen_at->diffForHumans(null, true) }}</div>
-                        @if ($mucama->lastQrRoom->operational_status === 'aseo' && $mucama->lastQrRoom->aseo_reported_at)
+                        @if ($openCleanings->has($mucama->id))
+                            {{-- el estado real sale del aseo que ella abrió, no del estado de la pieza --}}
+                        @elseif ($mucama->lastQrRoom->operational_status === 'aseo' && $mucama->lastQrRoom->aseo_reported_at)
                             <span class="status-tag reported">Reportó, falta confirmar</span>
                         @elseif ($mucama->lastQrRoom->operational_status === 'aseo')
                             <span class="status-tag working">Trabajando en esto</span>
@@ -88,6 +94,12 @@
                     @endif
                 </div>
             </div>
+            @php $cl = $openCleanings->get($mucama->id); $clMin = $cl ? (int) $cl->started_at->diffInMinutes(now()) : 0; @endphp
+            @if ($cl)
+                <div class="clean-now {{ $clMin >= $slowMinutes ? 'slow' : '' }}">🧹 Limpiando {{ $cl->room->name }} · empezó {{ $cl->started_at->timezone('America/Santiago')->format('H:i') }} · lleva {{ \App\Support\TimeFormat::minutes($clMin) }}{{ $clMin >= $slowMinutes ? ' · ⚠ demorado' : '' }}</div>
+            @else
+                <div class="clean-free">Libre · sin aseo abierto</div>
+            @endif
             @php $route = $routesByStaff->get($mucama->id); @endphp
             @if ($route && $route->isNotEmpty())
                 <div class="route-trail">Historial de hoy: {{ $route->map(fn ($stop) => $stop['room'].' '.$stop['icon'].' '.$stop['label'].' ('.$stop['at'].')')->implode(' → ') }}</div>
@@ -103,7 +115,7 @@
         <p class="empty">Todavía no hay aseos registrados hoy.</p>
     @else
         <table class="log-table">
-            <thead><tr><th>Mucama</th><th>Playroom</th><th>Inicio</th><th>Término</th><th>Duración</th><th>Desde el aseo anterior</th></tr></thead>
+            <thead><tr><th>Mucama</th><th>Playroom</th><th>Inicio</th><th>Término</th><th>Duración</th><th>Desde el aseo anterior</th><th></th></tr></thead>
             <tbody>
                 @foreach ($cleanings as $row)
                     @php $c = $row['cleaning']; @endphp
@@ -114,6 +126,12 @@
                         <td class="{{ $c->finished_at ? '' : 'open' }}">{{ $c->finished_at ? $c->finished_at->timezone('America/Santiago')->format('H:i') : 'En curso' }}</td>
                         <td>{{ $c->finished_at ? \App\Support\TimeFormat::minutes($c->minutes()) : '—' }}</td>
                         <td>{{ $row['gap'] !== null ? \App\Support\TimeFormat::minutes($row['gap']) : '—' }}</td>
+                        <td>
+                            <form method="POST" action="{{ route('mucamas.cleanings.destroy', $c) }}" onsubmit="return confirm('¿Eliminar este aseo ({{ $c->staff->name }} · {{ $c->room->name }})? Solo se borra el registro, no la habitación.')">
+                                @csrf @method('DELETE')
+                                <button type="submit" style="background:none;border:1px solid #553;color:#e88a9a;border-radius:6px;padding:3px 9px;font-size:11.5px;cursor:pointer;">Eliminar</button>
+                            </form>
+                        </td>
                     </tr>
                 @endforeach
             </tbody>
@@ -145,6 +163,7 @@
     // recarga la página entera (así todo el estado derivado -- ruta, tags,
     // etc -- queda consistente en vez de ir parchando el DOM a mano).
     let hhLastSeen = null;
+    const hhLastClean = {};
     async function hhPollMucamaStatus() {
         try {
             const res = await fetch('{{ route('mucamas.activity.status') }}', { headers: { 'Accept': 'application/json' } });
@@ -153,7 +172,7 @@
 
             if (hhLastSeen === null) {
                 hhLastSeen = {};
-                data.forEach((m) => { hhLastSeen[m.id] = m.seen_at; });
+                data.forEach((m) => { hhLastSeen[m.id] = m.seen_at; hhLastClean[m.id] = m.cleaning_key; });
                 return;
             }
 
@@ -164,6 +183,14 @@
                     hhShowToast(m.room ? `${m.name} escaneó ${m.room}` : `${m.name} tuvo actividad`);
                     hhLastSeen[m.id] = m.seen_at;
                 }
+            });
+
+            data.forEach((m) => {
+                if (hhLastClean[m.id] !== undefined && m.cleaning_key !== hhLastClean[m.id]) {
+                    changed = true;
+                    hhShowToast(m.cleaning ? `${m.name} empezó el aseo de ${m.cleaning}` : `${m.name} terminó un aseo`);
+                }
+                hhLastClean[m.id] = m.cleaning_key;
             });
 
             if (changed) {

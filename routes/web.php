@@ -276,6 +276,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::post('/habitaciones/{room}/aseo-listo', [RoomBoardController::class, 'markAseoReady'])->name('rooms.aseo_ready');
     Route::get('/mucamas/actividad', [MucamaActivityController::class, 'index'])->name('mucamas.activity');
     Route::get('/mucamas/actividad/estado', [MucamaActivityController::class, 'status'])->name('mucamas.activity.status');
+    Route::delete('/mucamas/aseos/{cleaning}', [MucamaActivityController::class, 'destroyCleaning'])->name('mucamas.cleanings.destroy');
     Route::get('/ronda-de-turno', [ShiftRoundController::class, 'index'])->name('shift_round.index');
     Route::get('/ronda-de-turno/escanear', [ShiftRoundController::class, 'scan'])->name('shift_round.scan');
     Route::get('/mantencion', [RoomInspectionController::class, 'panel'])->name('rooms.inspections.panel');

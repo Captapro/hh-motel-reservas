@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\Room;
+use App\Models\RoomCleaning;
 use App\Models\Staff;
 use App\Models\StaffShiftLog;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class MucamaShiftTest extends TestCase
@@ -31,6 +34,14 @@ class MucamaShiftTest extends TestCase
         ] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
+        Schema::create('room_cleanings', function ($t) {
+            $t->id();
+            $t->foreignId('room_id');
+            $t->foreignId('staff_id');
+            $t->timestamp('started_at');
+            $t->timestamp('finished_at')->nullable();
+            $t->timestamps();
+        });
     }
 
     public function test_forgotten_shifts_close_themselves_after_the_cap(): void
@@ -59,5 +70,28 @@ class MucamaShiftTest extends TestCase
         $this->getJson(route('mucamas.activity.status'))->assertOk()
             ->assertJsonCount(1)->assertJsonFragment(['name' => 'Trabajando'])
             ->assertJsonMissing(['name' => 'Fuera de turno'])->assertJsonMissing(['name' => 'Olvidó salir']);
+    }
+
+    public function test_status_reports_the_open_cleaning_so_the_screen_can_react(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        StaffShiftLog::create(['staff_id' => $mucama->id, 'started_at' => now()->subHour()]);
+
+        $this->getJson(route('mucamas.activity.status'))->assertJsonFragment(['cleaning' => null, 'cleaning_key' => '0-0']);
+    }
+
+    public function test_a_wrong_cleaning_record_can_be_deleted_and_frees_the_mucama(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        $cat = \App\Models\RoomCategory::create(['name' => 'T', 'slug' => 't', 'description' => '', 'capacity' => 2]);
+        $room = Room::create(['room_category_id' => $cat->id, 'name' => '301']);
+        $cleaning = RoomCleaning::create(['room_id' => $room->id, 'staff_id' => $mucama->id, 'started_at' => now()]);
+
+        $this->delete(route('mucamas.cleanings.destroy', $cleaning))->assertRedirect(route('mucamas.activity'));
+
+        $this->assertNull(RoomCleaning::find($cleaning->id));
+        $this->assertNotNull(Room::find($room->id));
     }
 }

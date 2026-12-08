@@ -9,6 +9,7 @@ use App\Models\Staff;
 use App\Models\StaffShiftLog;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
@@ -22,6 +23,9 @@ use Illuminate\View\View;
  */
 class MucamaActivityController extends Controller
 {
+    /** Un aseo abierto por más minutos que esto se marca como demorado en la tarjeta. */
+    public const SLOW_CLEANING_MINUTES = 45;
+
     public function index(): View
     {
         // orderByDesc a secas ordena distinto según el motor: en Postgres los
@@ -52,7 +56,30 @@ class MucamaActivityController extends Controller
 
         $routesByStaff = $this->todaysRoutes($today);
 
-        return view('mucamas.activity', ['mucamas' => $mucamas, 'todayLogs' => $todayLogs, 'routesByStaff' => $routesByStaff, 'cleanings' => $this->todaysCleanings($today)]);
+        $open = RoomCleaning::with('room')->whereIn('staff_id', $mucamas->pluck('id'))->whereNull('finished_at')->get()->keyBy('staff_id');
+
+        return view('mucamas.activity', [
+            'mucamas' => $mucamas, 'todayLogs' => $todayLogs, 'routesByStaff' => $routesByStaff,
+            'cleanings' => $this->todaysCleanings($today), 'openCleanings' => $open, 'slowMinutes' => self::SLOW_CLEANING_MINUTES,
+        ]);
+    }
+
+    /**
+     * Borra el registro de un aseo (prueba o error de la mucama). Solo toca
+     * ese registro: ni la habitación ni su estado ni ninguna reserva. Si estaba
+     * abierto, la mucama queda libre para empezar otro.
+     */
+    public function destroyCleaning(RoomCleaning $cleaning): RedirectResponse
+    {
+        $cleaning->loadMissing(['room', 'staff']);
+        AuditLog::record(auth()->id(), 'aseo.registro_eliminado', 'RoomCleaning', $cleaning->id, [
+            'room_id' => $cleaning->room_id, 'staff_id' => $cleaning->staff_id,
+            'started_at' => $cleaning->started_at?->toIso8601String(), 'finished_at' => $cleaning->finished_at?->toIso8601String(),
+        ], null);
+        $label = $cleaning->staff->name.' · '.$cleaning->room->name;
+        $cleaning->delete();
+
+        return redirect()->route('mucamas.activity')->with('status', 'Registro de aseo eliminado ('.$label.').');
     }
 
     /** Aseos del día con su duración y el tiempo que pasó desde el aseo anterior de la misma mucama. */
@@ -83,12 +110,19 @@ class MucamaActivityController extends Controller
         StaffShiftLog::closeStale();
         $mucamas = Staff::activeMucamas()->whereHas('shiftLogs', fn ($q) => $q->whereNull('ended_at'))->get(['id', 'name', 'last_qr_room_id', 'last_qr_seen_at']);
         $roomNames = Room::whereIn('id', $mucamas->pluck('last_qr_room_id')->filter())->pluck('name', 'id');
+        $today = now('America/Santiago')->startOfDay();
+        $open = RoomCleaning::with('room')->whereIn('staff_id', $mucamas->pluck('id'))->whereNull('finished_at')->get()->keyBy('staff_id');
+        $done = RoomCleaning::whereIn('staff_id', $mucamas->pluck('id'))->where('started_at', '>=', $today)->whereNotNull('finished_at')
+            ->selectRaw('staff_id, count(*) as n')->groupBy('staff_id')->pluck('n', 'staff_id');
 
         return response()->json($mucamas->map(fn (Staff $m) => [
             'id' => $m->id,
             'name' => $m->name,
             'room' => $m->last_qr_room_id ? ($roomNames[$m->last_qr_room_id] ?? null) : null,
             'seen_at' => $m->last_qr_seen_at?->toIso8601String(),
+            // Cambia al empezar o terminar un aseo: así el aviso en vivo también los detecta.
+            'cleaning' => $open->has($m->id) ? $open[$m->id]->room->name : null,
+            'cleaning_key' => ($open[$m->id]->id ?? 0).'-'.($done[$m->id] ?? 0),
         ])->values());
     }
 
