@@ -573,6 +573,16 @@
                 <a class="checkin-btn" href="{{ route('bookings.checkin.show', $booking->code) }}">Marcar check-in — ofrecer consumo →</a>
             @endif
 
+            @if ($booking->checked_in_at && ! $booking->checked_out_at && ! in_array($booking->booking_status, ['CANCELADA', 'EXPIRADA', 'NO_SHOW', 'FINALIZADA']))
+                <form method="POST" action="{{ route('bookings.guests.add', $booking->code) }}" class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                    @csrf
+                    <div class="muted" style="width:100%;font-size:13px;">Acompañante que llegó después ({{ $booking->guests->count() }} de {{ max(0, $booking->guests_count - 1) }} registrados)</div>
+                    <input type="text" name="name" placeholder="Nombre y apellido" required style="flex:2;min-width:140px;">
+                    <input type="text" name="id_document" placeholder="RUT o pasaporte (opcional)" style="flex:1;min-width:120px;">
+                    <button type="submit">Agregar</button>
+                </form>
+            @endif
+
             @if ($booking->guests->isNotEmpty() && $booking->guestsVisibleTo(auth()->user()))
                 <div class="card">
                     <div class="row" style="border-bottom:none; padding-bottom:4px;"><span class="muted">Acompañantes</span><span></span></div>

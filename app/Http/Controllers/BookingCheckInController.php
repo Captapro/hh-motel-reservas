@@ -195,6 +195,7 @@ class BookingCheckInController extends Controller
             'offered_upsells' => ['nullable', 'array'],
             'offered_upsells.*' => ['integer'],
             'guest_names' => ['nullable', 'string'],
+            'guests_later' => ['nullable', 'boolean'],
             'real_arrival' => ['nullable', 'date_format:H:i'],
         ]);
 
@@ -205,7 +206,8 @@ class BookingCheckInController extends Controller
         // que hacen falta guests_count - 1 acompañantes con nombre y apellido.
         $guestNames = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $validated['guest_names'] ?? ''))));
         $requiredGuests = max(0, $booking->guests_count - 1);
-        if (count($guestNames) < $requiredGuests) {
+        // Llegadas separadas: recepción puede dejar a los acompañantes para cuando lleguen.
+        if (! $request->boolean('guests_later') && count($guestNames) < $requiredGuests) {
             return back()->withInput()->withErrors([
                 'guest_names' => 'Esta reserva es para '.$booking->guests_count.' personas — falta registrar nombre y apellido de '.($requiredGuests - count($guestNames)).' acompañante(s) más antes de poder hacer el check-in.',
             ]);
@@ -431,6 +433,20 @@ class BookingCheckInController extends Controller
                 }
             }
         }
+    }
+
+    /** Registra a un acompañante que llegó después del check-in (llegadas separadas). */
+    public function addGuest(Request $request, string $code): RedirectResponse
+    {
+        $booking = Booking::where('code', $code)->firstOrFail();
+        if (! $booking->checked_in_at || $booking->checked_out_at || in_array($booking->booking_status, self::TERMINAL, true)) {
+            return back()->withErrors(['guest' => 'Solo se pueden agregar acompañantes mientras la reserva está en curso.']);
+        }
+        $v = $request->validate(['name' => ['required', 'string', 'max:120'], 'id_document' => ['nullable', 'string', 'max:20']]);
+        $guest = BookingGuest::create(['booking_id' => $booking->id, 'name' => trim($v['name']), 'id_document' => filled($v['id_document'] ?? null) ? mb_strtoupper(trim($v['id_document'])) : null]);
+        AuditLog::record(auth()->id(), 'reserva.acompanante_agregado', 'Booking', $booking->id, null, ['guest_id' => $guest->id]);
+
+        return back()->with('status', 'Acompañante registrado.');
     }
 
     /**

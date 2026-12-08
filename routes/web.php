@@ -294,6 +294,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::get('/reservas/{code}/validar', [BookingCheckInController::class, 'validatePass'])->name('bookings.validate');
     Route::get('/reservas/{code}/checkin', [BookingCheckInController::class, 'show'])->name('bookings.checkin.show');
     Route::post('/reservas/{code}/checkin', [BookingCheckInController::class, 'store'])->name('bookings.checkin');
+    Route::post('/reservas/{code}/acompanantes', [BookingCheckInController::class, 'addGuest'])->name('bookings.guests.add');
     // Foto del documento de un cupón con verificación (ej. credencial de estudiante), con el celular de recepción.
     Route::get('/reservas/{code}/credencial', [CouponProofController::class, 'create'])->name('bookings.coupon_proof.create');
     Route::post('/reservas/{code}/credencial', [CouponProofController::class, 'store'])->name('bookings.coupon_proof.store');

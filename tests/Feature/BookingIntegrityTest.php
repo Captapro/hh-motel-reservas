@@ -536,6 +536,20 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame('CHECK_IN', $booking->booking_status);
     }
 
+    public function test_checkin_with_separate_arrivals_lets_companions_be_added_later(): void
+    {
+        $booking = $this->booking(['guests_count' => 2]);
+        $this->payRoom($booking);
+        $user = User::factory()->create(['role' => 'recepcion']);
+
+        $this->actingAs($user)->post(route('bookings.checkin', $booking->code), [])->assertSessionHasErrors('guest_names');
+        $this->actingAs($user)->post(route('bookings.checkin', $booking->code), ['guests_later' => '1'])->assertSessionHasNoErrors();
+        $this->assertSame('CHECK_IN', $booking->fresh()->booking_status);
+
+        $this->actingAs($user)->post(route('bookings.guests.add', $booking->code), ['name' => 'Ana Prueba', 'id_document' => '11111111-1'])->assertSessionHasNoErrors();
+        $this->assertSame(1, $booking->fresh()->guests()->count());
+    }
+
     public function test_administrator_can_undo_a_wrong_check_in_but_reception_cannot(): void
     {
         $booking = $this->booking(['guests_count' => 2]);

@@ -116,7 +116,6 @@
         <a class="hh-new-btn" href="{{ route('reservations.create', ['modo' => 'ingreso']) }}">+ Ingreso presencial</a>
         <a class="hh-new-btn hh-alt-btn" href="{{ route('reservations.create') }}">+ Reserva</a>
         <a class="hh-new-btn hh-alt-btn" href="https://eboleta.sii.cl/emitir/" target="hh_sii_boleta" rel="noopener" data-sii-boleta title="Abre el SII en una ventana al lado del sistema">Emitir boleta</a>
-        <button type="button" id="hh-app-btn" class="hh-new-btn hh-alt-btn" style="cursor:pointer; font-family:inherit;" title="Instala el sistema como aplicación, sin barras del navegador, o lo pasa a pantalla completa">⛶ Pantalla completa</button>
         @auth
             @if (auth()->user()->isRecepcion() || auth()->user()->isAdministrador())
                 @include('partials.hh-sound')
@@ -240,7 +239,7 @@
         });
     })();
 </script>
-@include('partials.voucher-notice')
+{{-- Aviso del número de voucher retirado a pedido (6-dic): el sistema sigue anotándolo solo. --}}
 @unless ($hhRound)
     @include('partials.help-widget')
 @endunless

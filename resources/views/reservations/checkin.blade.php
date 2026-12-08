@@ -246,6 +246,12 @@
             </p>
             <div id="guest-rows"></div>
             @if ($requiredGuests > 0)
+                <label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#e8c76f;margin:0 0 12px;cursor:pointer;">
+                    <input type="checkbox" name="guests_later" id="guests-later" value="1" @checked(old('guests_later'))>
+                    Llegan por separado: registrar a los acompañantes cuando lleguen
+                </label>
+            @endif
+            @if ($requiredGuests > 0)
                 <button type="button" class="guest-add-btn" onclick="hhAddGuestRow()">+ Agregar acompañante</button>
             @endif
             @if (auth()->user()?->isAdministrador())
@@ -419,7 +425,7 @@
                 const parts = pieces[0].trim().split(' ');
                 hhAddGuestRow(parts[0], parts.slice(1).join(' '), (pieces[1] || '').trim());
             });
-            const required = {{ $requiredGuests }};
+            const required = document.getElementById('guests-later')?.checked ? 0 : {{ $requiredGuests }};
             while (document.querySelectorAll('#guest-rows .guest-row').length < required) {
                 hhAddGuestRow();
             }
@@ -431,7 +437,7 @@
                 if (!field.checkValidity()) { field.reportValidity(); return; }
             }
             hhSyncGuestNames();
-            const required = {{ $requiredGuests }};
+            const required = document.getElementById('guests-later')?.checked ? 0 : {{ $requiredGuests }};
             const filled = document.getElementById('guest-names-hidden').value.split('\n').filter(function (s) { return s.trim(); }).length;
             const errEl = document.getElementById('guests-error');
             if (filled < required) {
@@ -447,7 +453,7 @@
         });
         document.querySelector('form').addEventListener('submit', function (e) {
             hhSyncGuestNames();
-            const required = {{ $requiredGuests }};
+            const required = document.getElementById('guests-later')?.checked ? 0 : {{ $requiredGuests }};
             const filled = document.getElementById('guest-names-hidden').value.split('\n').filter(function (s) { return s.trim(); }).length;
             const errEl = document.getElementById('guests-error');
             if (filled < required) {

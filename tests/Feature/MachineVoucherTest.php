@@ -208,10 +208,10 @@ class MachineVoucherTest extends TestCase
         $this->assertSame([], $this->vouchers());
     }
 
-    public function test_the_form_leaves_the_voucher_empty_and_the_notice_is_big_on_screen(): void
+    public function test_the_form_leaves_the_voucher_empty_and_no_notice_is_shown_on_screen(): void
     {
         $this->withSession(['voucher_aviso' => ['ok' => true, 'text' => 'Escribe V36 en el voucher de $40.000 (cobrado a las 17:46).']])
             ->get("/reservas/{$this->booking->code}/pago")
-            ->assertOk()->assertSee('Escribe V36 en el voucher')->assertSee('se completa solo');
+            ->assertOk()->assertDontSee('Escribe V36 en el voucher')->assertSee('se completa solo');
     }
 }
