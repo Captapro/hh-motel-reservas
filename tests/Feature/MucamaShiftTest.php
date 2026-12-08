@@ -154,4 +154,29 @@ class MucamaShiftTest extends TestCase
         $this->get(route('admin.shift_logs.index'))->assertOk()->assertSee('Registro de turnos')->assertSee('Ana')->assertSee('En turno');
         $this->get(route('mucamas.activity'))->assertOk()->assertDontSee('Registro de turnos de hoy');
     }
+
+    public function test_team_analytics_compares_each_mucama_with_the_team(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        $cat = \App\Models\RoomCategory::create(['name' => 'T', 'slug' => 't', 'description' => '', 'capacity' => 2]);
+        $room = Room::create(['room_category_id' => $cat->id, 'name' => '301']);
+        $fast = Staff::create(['name' => 'Rapida', 'role' => 'Mucama', 'is_active' => true]);
+        $slow = Staff::create(['name' => 'Lenta', 'role' => 'Mucama', 'is_active' => true]);
+        foreach ([[$fast, 20], [$slow, 40]] as [$staff, $min]) {
+            for ($i = 1; $i <= 3; $i++) {
+                RoomCleaning::create(['room_id' => $room->id, 'staff_id' => $staff->id, 'started_at' => now()->subHours($i * 2), 'finished_at' => now()->subHours($i * 2)->addMinutes($min)]);
+            }
+        }
+        // Uno olvidado (5 h abierto) no ensucia los promedios.
+        RoomCleaning::create(['room_id' => $room->id, 'staff_id' => $slow->id, 'started_at' => now()->subHours(9), 'finished_at' => now()->subHours(4)]);
+
+        $response = $this->get(route('aseo.performance', ['periodo' => 'hoy']))->assertOk();
+        $team = $response->viewData('team');
+
+        $this->assertSame('Rapida', $team->first()['name']);
+        $this->assertSame(150, $team->firstWhere('name', 'Rapida')['efficiency']);
+        $this->assertSame(75, $team->firstWhere('name', 'Lenta')['efficiency']);
+        $this->assertSame(3, $team->firstWhere('name', 'Lenta')['count']);
+        $response->assertSee('Tiempo promedio por Playroom y por mucama');
+    }
 }

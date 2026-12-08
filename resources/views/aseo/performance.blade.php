@@ -53,6 +53,52 @@
         <div class="card"><div class="label">Sin terminar</div><div class="value">{{ $open }}</div></div>
     </div>
 
+    @if ($team->isNotEmpty())
+    <div class="panel">
+        <h3>Equipo · eficiencia de cada integrante</h3>
+        <table>
+            <tr><th>Mucama</th><th class="n">Aseos</th><th class="n">Playrooms distintos</th><th class="n">Promedio</th><th class="n">Eficiencia</th><th class="n">Aseos por hora de turno</th><th class="n">% del turno limpiando</th></tr>
+            @foreach ($team as $r)
+                <tr>
+                    <td>{{ $r['name'] }}</td>
+                    <td class="n">{{ $r['count'] }}</td>
+                    <td class="n">{{ $r['rooms'] }}</td>
+                    <td class="n">{{ $fmt($r['avg']) }}</td>
+                    <td class="n" style="color:{{ $r['efficiency'] === null ? '#888' : ($r['efficiency'] >= 100 ? '#6ee7b7' : '#e8a23f') }};">{{ $r['efficiency'] === null ? 'pocos datos' : $r['efficiency'].'%' }}</td>
+                    <td class="n">{{ $r['per_hour'] ?? '—' }}</td>
+                    <td class="n">{{ $r['busy_pct'] === null ? '—' : $r['busy_pct'].'%' }}</td>
+                </tr>
+            @endforeach
+        </table>
+        <p class="empty" style="margin:10px 0 0; line-height:1.5;">
+            <strong>Eficiencia:</strong> 100% = tarda lo mismo que el equipo en el mismo tipo de Playroom; más de 100% es más rápida, menos de 100% es más lenta. Se calcula con al menos {{ \App\Http\Controllers\AseoPerformanceController::MIN_FOR_EFFICIENCY }} aseos.
+            Los aseos de más de {{ $longMinutes / 60 }} horas se ignoran aquí (se olvidaron de terminar).
+            «Aseos por hora» y «% del turno» usan las horas de turno registradas; sin turno registrado salen con guion.
+        </p>
+    </div>
+    <div class="panel" style="overflow-x:auto;">
+        <h3>Tiempo promedio por Playroom y por mucama</h3>
+        <table>
+            <tr>
+                <th>Playroom</th><th>Categoría</th><th class="n">Equipo</th>
+                @foreach ($matrixStaff as $st)<th class="n">{{ $st->name }}</th>@endforeach
+            </tr>
+            @foreach ($matrix as $row)
+                <tr>
+                    <td>{{ $row['room'] }}</td>
+                    <td>{{ $row['category'] }}</td>
+                    <td class="n">{{ $fmt($row['team_avg']) }} <small style="color:#777;">({{ $row['team_count'] }})</small></td>
+                    @foreach ($matrixStaff as $st)
+                        @php $cell = $row['cells'][$st->id] ?? null; @endphp
+                        <td class="n" style="color:{{ $cell ? ($cell['avg'] <= $row['team_avg'] ? '#6ee7b7' : '#e8a23f') : '#555' }};">{!! $cell ? $fmt($cell['avg']).' <small style="color:#777;">('.$cell['count'].')</small>' : '—' !!}</td>
+                    @endforeach
+                </tr>
+            @endforeach
+        </table>
+        <p class="empty" style="margin:10px 0 0;">Entre paréntesis, cuántos aseos de ese Playroom hizo cada una. Verde: tarda igual o menos que el equipo en ese Playroom; naranja: tarda más.</p>
+    </div>
+    @endif
+
     @if ($total['count'] === 0)
         <p class="empty">Todavía no hay aseos terminados en este período.</p>
     @else
