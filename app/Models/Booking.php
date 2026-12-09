@@ -25,6 +25,7 @@ use Illuminate\Support\Collection;
     'checked_in_at', 'checked_out_at', 'payment_instructions_sent_at',
     'room_checked_at', 'room_checked_by', 'payment_reminder_sent_at', 'abandon_notified_at', 'review_requested_at',
     'meta_purchase_sent_at', 'ghl_opportunity_id', 'ghl_opportunity_state', 'booked_ends_at', 'checkout_regularized',
+    'close_released_at', 'close_released_by', 'close_release_reason',
 ])]
 class Booking extends Model
 {
@@ -66,6 +67,7 @@ class Booking extends Model
             'consumption_offered_at' => 'datetime',
             'checked_in_at' => 'datetime',
             'checked_out_at' => 'datetime',
+            'close_released_at' => 'datetime',
             'booked_ends_at' => 'datetime',
             'payment_instructions_sent_at' => 'datetime',
             'room_checked_at' => 'datetime',

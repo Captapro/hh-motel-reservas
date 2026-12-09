@@ -33,6 +33,7 @@
     .hh-navbar .hh-danger { color:#a87878; }
     .hh-navbar .hh-danger:hover { background:#2e1c1c; color:#e88a8a; }
     .hh-shift-pending { display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; padding:9px 16px; background:#3a2a10; border-bottom:1px solid #93641a; color:#ffd89a; font-size:13.5px; }
+    .hh-close-blocked { background:#4a1414; border-bottom-color:#b42323; color:#ffd2d2; }
     .hh-shift-pending a { background:#ff7918; color:#21170e; font-weight:700; text-decoration:none; padding:6px 12px; border-radius:6px; }
 </style>
 {{-- Se incrusta el CSS en vez de enlazarlo: al ser un archivo externo, la
@@ -77,6 +78,11 @@
 @else
 @include('partials.sidebar')
 <div class="hh-nav-wrap">
+    @if (! empty($closeOverdue) && $closeOverdue->isNotEmpty())
+        <div class="hh-shift-pending hh-close-blocked">⛔ {{ $closeOverdue->count() === 1 ? 'Hay 1 estadía sin cerrar' : 'Hay '.$closeOverdue->count().' estadías sin cerrar' }} ({{ $closeOverdue->map(fn ($b) => $b->room?->name)->filter()->implode(', ') }}): no se puede reservar, hacer check-in ni vender hasta cerrarlas. <a href="{{ route('stays.pending') }}">Cerrar ahora</a></div>
+    @elseif (! empty($closeSoon) && $closeSoon->isNotEmpty())
+        <div class="hh-shift-pending">⚠ {{ $closeSoon->map(fn ($b) => $b->room?->name.' (salió a las '.$b->ends_at->format('H:i').')')->implode(', ') }} pasó su hora de salida: ciérrala antes de que se bloqueen las reservas. <a href="{{ route('stays.pending') }}">Ver</a></div>
+    @endif
     @if (! empty($shiftReceivePending))
         <div class="hh-shift-pending">⚠ Te falta recibir el turno (contar caja y productos). <a href="{{ route('shift.receive') }}">Recibir turno ahora</a></div>
     @endif
@@ -162,6 +168,7 @@
                 <a href="{{ route('admin.coupons.index') }}" class="{{ request()->routeIs('admin.coupons.*') ? 'hh-active' : '' }}">Cupones</a>
                 <a href="{{ route('admin.short_stay.edit') }}" class="{{ request()->routeIs('admin.short_stay.*') ? 'hh-active' : '' }}">Estadía corta</a>
                 <a href="{{ route('admin.late_arrival.edit') }}" class="{{ request()->routeIs('admin.late_arrival.*') ? 'hh-active' : '' }}">Atrasos</a>
+                <a href="{{ route('admin.forgotten_close.edit') }}" class="{{ request()->routeIs('admin.forgotten_close.*') ? 'hh-active' : '' }}">Cierres olvidados</a>
                 <a href="{{ route('admin.closing_extensions.index') }}" class="{{ request()->routeIs('admin.closing_extensions.*') ? 'hh-active' : '' }}">Horario especial</a>
             </span>
             <span class="hh-subnav-group">

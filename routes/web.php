@@ -202,6 +202,8 @@ Route::middleware(['auth', 'role:administrador'])->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/turno/recibir', [ShiftHandoverController::class, 'receive'])->name('shift.receive');
     Route::get('/turno/entregar', [ShiftHandoverController::class, 'deliver'])->name('shift.deliver');
+    Route::get('/cierres-pendientes', [App\Http\Controllers\PendingCloseController::class, 'index'])->name('stays.pending');
+    Route::post('/cierres-pendientes/{code}/liberar', [App\Http\Controllers\PendingCloseController::class, 'release'])->middleware('role:administrador')->name('stays.release');
     Route::post('/turno/recibir/despues', [ShiftHandoverController::class, 'later'])->name('shift.later');
     Route::post('/turno/{kind}', [ShiftHandoverController::class, 'store'])->whereIn('kind', ['recibir', 'entregar'])->name('shift.store');
     Route::get('/mi-cuenta/clave', [PasswordController::class, 'edit'])->name('account.password');
@@ -423,6 +425,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'section'])->group(f
         Route::delete('/horario-especial/{closingExtension}', [ClosingExtensionController::class, 'destroy'])->name('closing_extensions.destroy');
         Route::get('/atrasos', [LateArrivalSettingController::class, 'edit'])->name('late_arrival.edit');
         Route::put('/atrasos', [LateArrivalSettingController::class, 'update'])->name('late_arrival.update');
+        Route::get('/cierres-olvidados', [App\Http\Controllers\Admin\ForgottenCloseSettingController::class, 'edit'])->name('forgotten_close.edit');
+        Route::put('/cierres-olvidados', [App\Http\Controllers\Admin\ForgottenCloseSettingController::class, 'update'])->name('forgotten_close.update');
         Route::get('/pantalla-tv', [TvScreenSettingController::class, 'edit'])->name('tv_screen.edit');
         Route::put('/pantalla-tv', [TvScreenSettingController::class, 'update'])->name('tv_screen.update');
         Route::post('/pantalla-tv/fotos', [TvScreenSettingController::class, 'storePhotos'])->name('tv_screen.photos.store');
