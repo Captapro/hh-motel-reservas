@@ -34,6 +34,12 @@
     <p class="sub">Solo los Playrooms que tienen una falla pendiente. Toca uno para ver o actualizar la inspección. Las rondas de turno registran las fallas nuevas.</p>
 
     <div class="sec-label warn">Playrooms que necesitan mantención <span class="count">{{ $needsMaintenance->count() }}</span></div>
+    @if (auth()->user()?->isSoporte() && $needsMaintenance->contains(fn ($e) => blank($e['inspection']->notes) && blank($e['inspection']->defects) && empty($e['inspection']->photos)))
+        <form method="POST" action="{{ route('rooms.inspections.dismiss_empty') }}" style="margin:0 0 14px;" onsubmit="return confirm('¿Quitar de Mantención los Playrooms con falla sin detalle (sin nota, desperfectos ni fotos)? Solo cambia esa marca.')">
+            @csrf
+            <button type="submit" style="background:#2a1f12;border:1px solid #6b4a1e;color:#f0b45a;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;">Quitar los que no tienen detalle de falla</button>
+        </form>
+    @endif
     @if ($needsMaintenance->isEmpty())
         <p class="empty">✓ Ningún Playroom necesita mantención por ahora.</p>
     @else
@@ -46,6 +52,17 @@
                         {{ $entry['inspection']->created_at->timezone('America/Santiago')->format('d/m H:i') }}
                         @if ($entry['inspection']->inspected_by) · {{ $entry['inspection']->inspected_by }} @endif
                     </div>
+                    @php
+                        $ck = (array) $entry['inspection']->checklist;
+                        $failed = collect(\App\Models\RoomInspection::ITEMS)->filter(fn ($l, $k) => ($ck[$k] ?? 'ok') === 'falla')->values()
+                            ->merge($entry['room']->furniture->filter(fn ($f) => (($ck['furniture'] ?? [])[$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name));
+                    @endphp
+                    @if ($failed->isNotEmpty())
+                        <div class="meta warn" style="margin-top:4px;">Falla: {{ $failed->implode(', ') }}</div>
+                    @endif
+                    @if ($entry['inspection']->defects)
+                        <div class="meta warn" style="margin-top:4px;">{{ $entry['inspection']->defects }}</div>
+                    @endif
                     @if ($entry['inspection']->notes)
                         <div class="meta warn" style="margin-top:4px;">{{ $entry['inspection']->notes }}</div>
                     @endif

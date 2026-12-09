@@ -566,11 +566,55 @@ class RoomAseoReactivationTest extends TestCase
         $this->assertSame(1, \App\Models\PushSubscription::count());
     }
 
+    private function inspectionPayload(array $fail = [], array $extra = []): array
+    {
+        $checklist = collect(\App\Models\RoomInspection::ITEMS)->map(fn ($l, $k) => in_array($k, $fail, true) ? 'falla' : 'ok')->all();
+
+        return ['inspected_by' => 'Ana', 'shift' => 'Noche', 'checklist' => $checklist] + $extra;
+    }
+
+    public function test_a_failure_without_any_detail_is_not_saved(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))
+            ->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload(['luces']))
+            ->assertSessionHasErrors('defects');
+        $this->assertSame(0, \App\Models\RoomInspection::count());
+
+        $this->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload(['luces'], ['notes' => 'Ampolleta quemada']))->assertSessionHasNoErrors();
+        $this->assertTrue((bool) \App\Models\RoomInspection::sole()->needs_maintenance);
+    }
+
+    public function test_all_ok_inspection_does_not_need_maintenance(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))
+            ->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload())->assertSessionHasNoErrors();
+        $this->assertFalse((bool) \App\Models\RoomInspection::sole()->needs_maintenance);
+    }
+
+    public function test_support_can_clear_failures_that_have_no_detail_and_their_notices(): void
+    {
+        (require database_path('migrations/2026_10_23_210000_allow_soporte_role_on_users.php'))->up();
+        $empty = \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Alexander', 'checklist' => [], 'needs_maintenance' => true]);
+        $other = Room::create(['room_category_id' => $this->room->room_category_id, 'name' => 'GO 102', 'operational_status' => 'activa']);
+        $real = \App\Models\RoomInspection::create(['room_id' => $other->id, 'inspected_by' => 'Alexander', 'checklist' => [], 'needs_maintenance' => true, 'notes' => 'Fuga real']);
+        $admin = User::factory()->create(['role' => 'administrador']);
+        \App\Models\StaffNotice::create(['user_id' => $admin->id, 'audience' => 'administracion', 'urgent' => true, 'body' => 'GO 101 necesita mantención. Inspección de Alexander']);
+        \App\Models\StaffNotice::create(['user_id' => $admin->id, 'audience' => 'administracion', 'urgent' => true, 'body' => 'GO 102 necesita mantención. Inspección de Alexander: Fuga real']);
+
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->post(route('rooms.inspections.dismiss_empty'))->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'soporte']))->post(route('rooms.inspections.dismiss_empty'))->assertRedirect(route('rooms.inspections.panel'));
+
+        $this->assertFalse((bool) $empty->fresh()->needs_maintenance);
+        $this->assertTrue((bool) $real->fresh()->needs_maintenance);
+        $this->assertSame(1, \App\Models\StaffNotice::count());
+    }
+
     public function test_inspection_that_needs_maintenance_alerts_the_admins(): void
     {
         $inspection = new \App\Models\RoomInspection(['inspected_by' => 'Ana', 'needs_maintenance' => true, 'notes' => 'Fuga en la ducha']);
         $this->mock(\App\Services\Booking\RoomInspectionService::class, function ($mock) use ($inspection) {
             $mock->shouldReceive('validationRules')->andReturn([]);
+            $mock->shouldReceive('hasFailure')->andReturn(false);
             $mock->shouldReceive('submit')->andReturn($inspection);
         });
 

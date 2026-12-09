@@ -20,14 +20,13 @@ class RoomInspectionService
     {
         $itemKeys = array_keys(RoomInspection::ITEMS);
 
-        // Cada ítem del checklist fijo tiene que venir marcado -- si falta
-        // alguno (formulario incompleto), se cuenta como "falla" para no
-        // dejar pasar una inspección a medias como si estuviera todo bien.
+        // Un ítem que no llegó marcado queda "sin_revisar": ya NO cuenta como falla (antes
+        // una ronda con ítems sin marcar dejaba el Playroom completo en Mantención sin motivo).
         $checklist = collect($itemKeys)->mapWithKeys(
-            fn (string $key) => [$key => $validated['checklist'][$key] ?? 'falla']
+            fn (string $key) => [$key => $validated['checklist'][$key] ?? 'sin_revisar']
         )->all();
         $checklist['furniture'] = collect($room->furniture)->mapWithKeys(fn ($item) => [
-            (string) $item->id => $validated['checklist']['furniture'][$item->id] ?? 'falla',
+            (string) $item->id => $validated['checklist']['furniture'][$item->id] ?? 'sin_revisar',
         ])->all();
 
         $needsMaintenance = in_array('falla', $checklist, true) || in_array('falla', $checklist['furniture'], true);
@@ -55,6 +54,16 @@ class RoomInspectionService
         }
 
         return $inspection;
+    }
+
+    /** Ítems marcados con falla en lo que llegó del formulario. */
+    public function hasFailure(array $validated): bool
+    {
+        $checklist = (array) ($validated['checklist'] ?? []);
+        $furniture = (array) ($checklist['furniture'] ?? []);
+        unset($checklist['furniture']);
+
+        return in_array('falla', $checklist, true) || in_array('falla', $furniture, true);
     }
 
     /**

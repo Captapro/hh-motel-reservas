@@ -60,6 +60,11 @@ class RoomInspectionController extends Controller
             'from_qr' => ['nullable', 'boolean'],
         ]);
 
+        // Una falla sin explicación no sirve a mantención (ni a quien recibe el aviso): se pide el detalle.
+        if ($service->hasFailure($validated) && blank($validated['notes'] ?? null) && blank($validated['defects'] ?? null)) {
+            return back()->withInput()->withErrors(['defects' => 'Marcaste una falla: describe qué falla en «Desperfectos encontrados» u «Observaciones», o vuelve a marcar OK.']);
+        }
+
         $inspection = $service->submit($request, $room, $validated, $validated['inspected_by']);
 
         AuditLog::record(auth()->id(), 'habitacion.inspeccionar', 'Room', $room->id, null, $inspection->toArray());
@@ -92,7 +97,7 @@ class RoomInspectionController extends Controller
      */
     public function panel(): View
     {
-        $rooms = Room::with(['category', 'latestInspection'])
+        $rooms = Room::with(['category', 'latestInspection', 'furniture'])
             ->get()
             ->sortBy(fn (Room $room) => sprintf('%03d-%s', $room->category->display_order, $room->name))
             ->values();
@@ -105,6 +110,39 @@ class RoomInspectionController extends Controller
         return view('rooms.inspection-panel', [
             'needsMaintenance' => $entries->filter(fn (array $e) => $e['inspection']?->needs_maintenance)->values(),
         ]);
+    }
+
+    /**
+     * Soporte: quita de Mantención los Playrooms cuya última inspección marcó falla pero no dejó
+     * ningún detalle (ni nota, ni desperfectos, ni fotos) -- el caso de una ronda mal llenada.
+     * Solo cambia esa marca; el resto de la inspección queda como estaba. También borra los
+     * avisos «necesita mantención» de esos Playrooms.
+     */
+    public function dismissEmpty(): RedirectResponse
+    {
+        $dismissed = [];
+        foreach (Room::with('latestInspection')->get() as $room) {
+            $i = $room->latestInspection;
+            if (! $i || ! $i->needs_maintenance || filled($i->notes) || filled($i->defects) || ! empty($i->photos)) {
+                continue;
+            }
+            $i->update(['needs_maintenance' => false]);
+            $dismissed[] = $room->name;
+            AuditLog::record(auth()->id(), 'habitacion.mantencion_descartada', 'Room', $room->id, ['inspection_id' => $i->id, 'needs_maintenance' => true], ['needs_maintenance' => false, 'motivo' => 'falla sin detalle']);
+        }
+
+        if ($dismissed) {
+            $notices = \App\Models\StaffNotice::where('audience', 'administracion')->where('created_at', '>=', now()->subDays(3))
+                ->where(function ($q) use ($dismissed) {
+                    foreach ($dismissed as $name) {
+                        $q->orWhere('body', 'like', $name.' necesita mantención. %');
+                    }
+                })->get();
+            \App\Models\StaffNoticeRead::whereIn('staff_notice_id', $notices->pluck('id'))->delete();
+            \App\Models\StaffNotice::whereIn('id', $notices->pluck('id'))->delete();
+        }
+
+        return redirect()->route('rooms.inspections.panel')->with('status', count($dismissed) ? 'Se quitaron de Mantención '.count($dismissed).' Playrooms sin detalle de falla.' : 'No había Playrooms con falla sin detalle.');
     }
 
     /**
