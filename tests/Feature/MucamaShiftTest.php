@@ -72,6 +72,27 @@ class MucamaShiftTest extends TestCase
             ->assertJsonMissing(['name' => 'Fuera de turno'])->assertJsonMissing(['name' => 'Olvidó salir']);
     }
 
+    public function test_a_mucama_cleaning_without_a_started_shift_still_shows_up_with_her_rooms(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'administrador']));
+        Schema::create('cleaning_photos', function ($t) {
+            $t->id();
+            $t->foreignId('room_cleaning_id');
+            $t->string('mime', 30);
+            $t->longText('data');
+            $t->unsignedInteger('size');
+            $t->timestamp('created_at')->nullable();
+        });
+        Schema::table('room_cleanings', fn ($t) => $t->text('notes')->nullable());
+        $fathy = Staff::create(['name' => 'Fathy', 'role' => 'Mucama', 'is_active' => true]);
+        $cat = \App\Models\RoomCategory::create(['name' => 'T', 'slug' => 't', 'description' => '', 'capacity' => 2]);
+        $room = Room::create(['room_category_id' => $cat->id, 'name' => 'MAX 303']);
+        RoomCleaning::create(['room_id' => $room->id, 'staff_id' => $fathy->id, 'started_at' => now()->subHours(1)->subMinutes(30), 'finished_at' => now()->subHour()]);
+
+        $this->getJson(route('mucamas.activity.status'))->assertOk()->assertJsonFragment(['name' => 'Fathy']);
+        $this->get(route('mucamas.activity'))->assertOk()->assertSee('Trabajando sin turno iniciado')->assertSee('Qué hizo cada una hoy')->assertSee('MAX 303');
+    }
+
     public function test_status_reports_the_open_cleaning_so_the_screen_can_react(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'administrador']));

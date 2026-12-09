@@ -35,10 +35,9 @@ class MucamaActivityController extends Controller
         // mismo sin importar el motor.
         StaffShiftLog::closeStale();
 
-        // Solo las que están en turno real: el turno empieza cuando entran
-        // al panel con su PIN y termina cuando salen.
-        $mucamas = Staff::activeMucamas()
-            ->whereHas('shiftLogs', fn ($q) => $q->whereNull('ended_at'))
+        // Las que están en turno, y también las que están trabajando o acaban de
+        // terminar un aseo sin haber iniciado turno (así nadie "desaparece" del seguimiento).
+        $mucamas = $this->visibleMucamas()
             ->with(['lastQrRoom.category', 'shiftLogs' => fn ($q) => $q->whereNull('ended_at')])
             ->orderByRaw('last_qr_seen_at IS NULL')
             ->orderByDesc('last_qr_seen_at')
@@ -50,9 +49,11 @@ class MucamaActivityController extends Controller
 
         $open = RoomCleaning::with('room')->whereIn('staff_id', $mucamas->pluck('id'))->whereNull('finished_at')->get()->keyBy('staff_id');
 
+        $cleanings = $this->todaysCleanings($today);
+
         return view('mucamas.activity', [
-            'mucamas' => $mucamas, 'routesByStaff' => $routesByStaff,
-            'cleanings' => $this->todaysCleanings($today), 'openCleanings' => $open, 'slowMinutes' => self::SLOW_CLEANING_MINUTES,
+            'mucamas' => $mucamas, 'summaries' => $this->summaries($cleanings), 'routesByStaff' => $routesByStaff,
+            'cleanings' => $cleanings, 'openCleanings' => $open, 'slowMinutes' => self::SLOW_CLEANING_MINUTES,
         ]);
     }
 
@@ -78,6 +79,32 @@ class MucamaActivityController extends Controller
         $cleaning->delete();
 
         return redirect()->route('mucamas.activity')->with('status', 'Registro de aseo eliminado ('.$label.').');
+    }
+
+    /** Mucamas con turno abierto, o con un aseo abierto o terminado en las últimas 3 horas. */
+    private function visibleMucamas()
+    {
+        $working = RoomCleaning::where(fn ($q) => $q->whereNull('finished_at')->orWhere('finished_at', '>=', now()->subHours(3)))->pluck('staff_id');
+
+        return Staff::activeMucamas()
+            ->where(fn ($q) => $q->whereHas('shiftLogs', fn ($s) => $s->whereNull('ended_at'))->orWhereIn('id', $working))
+            ->orderByRaw('last_qr_seen_at IS NULL')
+            ->orderByDesc('last_qr_seen_at');
+    }
+
+    /** Lo que hizo cada mucama hoy: cantidad, promedio y Playrooms con su duración. */
+    private function summaries(Collection $cleanings): Collection
+    {
+        return $cleanings->groupBy(fn (array $row) => $row['cleaning']->staff_id)->map(function (Collection $rows) {
+            $done = $rows->map(fn (array $r) => $r['cleaning'])->filter(fn (RoomCleaning $c) => $c->finished_at)->sortBy('started_at');
+
+            return [
+                'name' => $rows->first()['cleaning']->staff->name,
+                'count' => $done->count(),
+                'avg' => $done->isEmpty() ? null : (int) round($done->avg(fn (RoomCleaning $c) => $c->minutes())),
+                'rooms' => $done->map(fn (RoomCleaning $c) => ['room' => $c->room->name, 'minutes' => $c->minutes(), 'at' => $c->started_at->timezone('America/Santiago')->format('H:i')])->values(),
+            ];
+        })->sortByDesc('count')->values();
     }
 
     /** Aseos del día con su duración y el tiempo que pasó desde el aseo anterior de la misma mucama. */
@@ -106,7 +133,7 @@ class MucamaActivityController extends Controller
     public function status(): JsonResponse
     {
         StaffShiftLog::closeStale();
-        $mucamas = Staff::activeMucamas()->whereHas('shiftLogs', fn ($q) => $q->whereNull('ended_at'))->get(['id', 'name', 'last_qr_room_id', 'last_qr_seen_at']);
+        $mucamas = $this->visibleMucamas()->get(['id', 'name', 'last_qr_room_id', 'last_qr_seen_at']);
         $roomNames = Room::whereIn('id', $mucamas->pluck('last_qr_room_id')->filter())->pluck('name', 'id');
         $today = now('America/Santiago')->startOfDay();
         $open = RoomCleaning::with('room')->whereIn('staff_id', $mucamas->pluck('id'))->whereNull('finished_at')->get()->keyBy('staff_id');

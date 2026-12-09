@@ -58,7 +58,7 @@
     @include('partials.aseo-tabs')
     @if (session('status'))<div class="toast" style="max-width:none;margin-bottom:14px;">{{ session('status') }}</div>@endif
     <h1>HH MOTEL — Dónde están las mucamas</h1>
-    <p class="sub">Solo las mucamas en turno ahora · último Playroom que cada una escaneó por QR y cuándo · se avisa solo, sin recargar · <a href="{{ route('mucamas.activity') }}" style="color:#ff7918;">actualizar ahora</a></p>
+    <p class="sub">Mucamas en turno o con aseos recientes · último Playroom que cada una escaneó por QR y cuándo · se avisa solo, sin recargar · <a href="{{ route('mucamas.activity') }}" style="color:#ff7918;">actualizar ahora</a></p>
 
     <div class="mg">
     @forelse ($mucamas as $mucama)
@@ -69,7 +69,7 @@
                     @if ($mucama->shiftLogs->isNotEmpty())
                         <span class="shift-tag on">🟢 En turno desde {{ $mucama->shiftLogs->first()->started_at->timezone('America/Santiago')->format('H:i') }}</span>
                     @else
-                        <span class="shift-tag off">⚪ Fuera de turno</span>
+                        <span class="shift-tag off" style="color:#f0b45a;">🟠 Trabajando sin turno iniciado</span>
                     @endif
                     @if (!$mucama->pin)
                         <small style="display:block; color:#e88a9a;">Sin PIN asignado -- no puede entrar al panel</small>
@@ -106,9 +106,25 @@
             @endif
         </div>
     @empty
-        <p class="empty">Ninguna mucama en turno ahora. El turno empieza cuando entra al panel de mucamas con su PIN y termina cuando sale.</p>
+        <p class="empty">Ninguna mucama en turno ahora. El turno empieza cuando toca «Iniciar turno» en su panel y escanea el QR general.</p>
     @endforelse
     </div>
+
+    <h2 class="section">Qué hizo cada una hoy</h2>
+    @forelse ($summaries as $sm)
+        <div class="mucama-card" style="margin-bottom:10px;">
+            <strong>{{ $sm['name'] }}</strong>
+            <span style="color:#999;font-size:12.5px;"> · {{ $sm['count'] }} {{ $sm['count'] === 1 ? 'aseo' : 'aseos' }}{{ $sm['avg'] !== null ? ' · promedio '.\App\Support\TimeFormat::minutes($sm['avg']) : '' }}</span>
+            <div style="margin-top:6px;font-size:12.5px;color:#cfd8e3;line-height:1.7;">
+                @foreach ($sm['rooms'] as $r)
+                    <span style="display:inline-block;background:#222;border:1px solid #333;border-radius:6px;padding:2px 8px;margin:0 6px 4px 0;">{{ $r['room'] }} · {{ $r['at'] }} · {{ \App\Support\TimeFormat::minutes($r['minutes']) }}</span>
+                @endforeach
+            </div>
+        </div>
+    @empty
+        <p class="empty">Todavía no hay aseos terminados hoy.</p>
+    @endforelse
+    <p class="sub">El tiempo promedio por Playroom y por mucama, y la eficiencia de cada una, están en la pestaña <a href="{{ route('aseo.performance') }}" style="color:#ff7918;">Rendimiento</a>.</p>
 
     <h2 class="section">Aseos de hoy</h2>
     @if ($cleanings->isEmpty())
