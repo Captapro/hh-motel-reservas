@@ -632,6 +632,14 @@
 
         {{-- ===== Columna central: el dinero y los pagos ===== --}}
         <div class="col">
+            @if (! empty($attended))
+                <div class="card">
+                    <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">Quién la atendió</div>
+                    @foreach ($attended as $a)
+                        <div class="row"><span class="muted">{{ $a['label'] }}</span><span style="text-align:right;">{{ $a['who'] }}@if ($a['detail']) <small class="muted">· {{ $a['detail'] }}</small>@endif @if ($a['at'])<small class="muted"> · {{ $a['at']->timezone('America/Santiago')->format('d/m H:i') }}</small>@endif</span></div>
+                    @endforeach
+                </div>
+            @endif
             <div class="card">
                 <div class="row"><span class="muted">Playroom · {{ $booking->duration_minutes / 60 }} h</span><span>${{ number_format($booking->basePrice(), 0, ',', '.') }}</span></div>
                 @if ($booking->extra_guests_fee > 0)

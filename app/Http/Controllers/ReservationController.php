@@ -728,6 +728,36 @@ class ReservationController extends Controller
         }
     }
 
+    /**
+     * Quién atendió esta reserva: quién la creó, quién hizo el check-in y el check-out, y quién cobró cada pago,
+     * cada uno con su hora. Sale del usuario de cada acción (reserva, pagos y registro de actividad).
+     *
+     * @return array<int, array{label: string, who: string, at: ?\Illuminate\Support\Carbon, detail: ?string}>
+     */
+    private function attendedBy(Booking $booking): array
+    {
+        $rows = [];
+        if ($booking->created_by) {
+            $rows[] = ['label' => 'Creó la reserva', 'who' => $booking->createdBy?->name ?? '—', 'at' => $booking->created_at, 'detail' => null];
+        } else {
+            $rows[] = ['label' => 'Reserva', 'who' => 'Hecha por el cliente (en línea)', 'at' => $booking->created_at, 'detail' => null];
+        }
+
+        $logs = \App\Models\AuditLog::where('entity_type', 'Booking')->where('entity_id', (string) $booking->id)
+            ->whereIn('action', ['reserva.check_in', 'reserva.finalizar'])->orderBy('id')->get();
+        $names = \App\Models\User::whereIn('id', $logs->pluck('user_id')->filter())->pluck('name', 'id');
+        $labels = ['reserva.check_in' => 'Check-in', 'reserva.finalizar' => 'Check-out'];
+        foreach ($logs as $log) {
+            $rows[] = ['label' => $labels[$log->action], 'who' => $log->user_id ? ($names[$log->user_id] ?? '—') : 'Sistema', 'at' => $log->created_at, 'detail' => null];
+        }
+
+        foreach ($booking->payments->where('status', 'aprobado') as $payment) {
+            $rows[] = ['label' => 'Cobró', 'who' => $payment->registeredBy?->name ?? ($payment->registered_by ? '—' : 'Pago en línea'), 'at' => $payment->created_at, 'detail' => '$'.number_format((int) $payment->amount, 0, ',', '.').' · '.($payment->paymentMethod?->name ?? '')];
+        }
+
+        return $rows;
+    }
+
     public function show(string $code): View
     {
         $booking = Booking::with(['room.category', 'customer', 'coupon', 'payments.paymentMethod', 'guests', 'addons.combo.items'])
@@ -739,7 +769,7 @@ class ReservationController extends Controller
 
         $extraHourPrice = $booking->extraHourPrice();
 
-        return view('reservations.show', ['booking' => $booking, 'products' => $products, 'combos' => $combos, 'extraHourPrice' => $extraHourPrice]);
+        return view('reservations.show', ['booking' => $booking, 'products' => $products, 'combos' => $combos, 'extraHourPrice' => $extraHourPrice, 'attended' => $this->attendedBy($booking)]);
     }
 
     /**

@@ -521,6 +521,20 @@ class BookingIntegrityTest extends TestCase
         $this->assertNotNull($fresh->checked_in_at);
     }
 
+    public function test_reservation_shows_who_attended_it(): void
+    {
+        foreach (['2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $host = User::factory()->create(['role' => 'recepcion', 'name' => 'Alexander Prueba']);
+        $booking = $this->booking();
+        $booking->update(['created_by' => $host->id]);
+        \App\Models\AuditLog::record($host->id, 'reserva.check_in', 'Booking', $booking->id, null, []);
+
+        $this->get(route('reservations.show', $booking->code))->assertOk()
+            ->assertSee('Quién la atendió')->assertSee('Creó la reserva')->assertSee('Check-in')->assertSee('Alexander Prueba');
+    }
+
     public function test_real_arrival_after_midnight_takes_the_time_as_yesterdays(): void
     {
         $booking = $this->booking(['guests_count' => 1, 'starts_at' => Carbon::parse('2026-10-05 19:25')]);
