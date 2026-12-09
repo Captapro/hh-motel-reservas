@@ -122,6 +122,53 @@ class MucamaShiftTest extends TestCase
         $this->get(route('mucamas.work.scan', [$room, 'empezar']))->assertOk()->assertSee('301');
     }
 
+    public function test_finishing_a_cleaning_saves_the_note_and_photos_and_tells_reception(): void
+    {
+        Schema::table('room_cleanings', fn ($t) => $t->text('notes')->nullable());
+        Schema::create('cleaning_photos', function ($t) {
+            $t->id();
+            $t->foreignId('room_cleaning_id');
+            $t->string('mime', 30);
+            $t->longText('data');
+            $t->unsignedInteger('size');
+            $t->timestamp('created_at')->nullable();
+        });
+        Schema::create('shift_notes', function ($t) {
+            $t->id();
+            $t->foreignId('user_id')->nullable();
+            $t->foreignId('staff_id')->nullable();
+            $t->string('category');
+            $t->text('body');
+            $t->foreignId('room_id')->nullable();
+            $t->boolean('urgent')->default(false);
+            $t->boolean('pending')->default(false);
+            $t->boolean('pinned')->default(false);
+            $t->timestamp('resolved_at')->nullable();
+            $t->foreignId('resolved_by')->nullable();
+            $t->text('resolution')->nullable();
+            $t->timestamps();
+        });
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        $cat = \App\Models\RoomCategory::create(['name' => 'T', 'slug' => 't', 'description' => '', 'capacity' => 2]);
+        $room = Room::create(['room_category_id' => $cat->id, 'name' => '301']);
+        $room->forceFill(['operational_status' => 'aseo'])->save();
+        $this->withSession(['mucama_staff_id' => $mucama->id]);
+        $this->post(route('mucamas.work.scan.confirm', $room));
+        $this->post(route('mucamas.work.start', $room));
+        $this->post(route('mucamas.work.scan.confirm', $room));
+
+        $photo = \Illuminate\Http\UploadedFile::fake()->image('foto.jpg', 300, 200);
+        $this->post(route('mucamas.work.finish', $room), ['notes' => 'Falta una toalla', 'photos' => [$photo]])->assertSessionHasNoErrors();
+
+        $this->get(route('mucamas.work.scan', [$room, 'terminar']))->assertOk()->assertSee('Nota para recepción');
+        $this->get(route('mucamas.work.scan', [$room, 'empezar']))->assertOk()->assertDontSee('Nota para recepción');
+
+        $cleaning = RoomCleaning::first();
+        $this->assertSame('Falta una toalla', $cleaning->notes);
+        $this->assertSame(1, $cleaning->photos()->count());
+        $this->assertSame(1, \App\Models\ShiftNote::where('room_id', $room->id)->where('body', 'like', '%Falta una toalla%')->count());
+    }
+
     public function test_shift_starts_and_ends_only_by_scanning_the_general_qr(): void
     {
         $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);

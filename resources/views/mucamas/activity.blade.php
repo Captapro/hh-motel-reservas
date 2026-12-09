@@ -115,7 +115,7 @@
         <p class="empty">Todavía no hay aseos registrados hoy.</p>
     @else
         <table class="log-table">
-            <thead><tr><th>Mucama</th><th>Playroom</th><th>Inicio</th><th>Término</th><th>Duración</th><th>Desde el aseo anterior</th><th></th></tr></thead>
+            <thead><tr><th>Mucama</th><th>Playroom</th><th>Inicio</th><th>Término</th><th>Duración</th><th>Desde el aseo anterior</th><th>Nota y fotos</th><th></th></tr></thead>
             <tbody>
                 @foreach ($cleanings as $row)
                     @php $c = $row['cleaning']; @endphp
@@ -126,6 +126,13 @@
                         <td class="{{ $c->finished_at ? '' : 'open' }}">{{ $c->finished_at ? $c->finished_at->timezone('America/Santiago')->format('H:i') : 'En curso' }}</td>
                         <td>{{ $c->finished_at ? \App\Support\TimeFormat::minutes($c->minutes()) : '—' }}</td>
                         <td>{{ $row['gap'] !== null ? \App\Support\TimeFormat::minutes($row['gap']) : '—' }}</td>
+                        <td style="max-width:260px;">
+                            @if ($c->notes)<div style="font-size:12.5px;color:#ddd;margin-bottom:4px;">📝 {{ $c->notes }}</div>@endif
+                            @foreach ($c->photos as $i => $photo)
+                                <a href="{{ route('mucamas.cleanings.photo', $photo) }}" target="_blank" rel="noopener" style="color:#ff7918;font-size:12.5px;margin-right:6px;">📷 Foto {{ $i + 1 }}</a>
+                            @endforeach
+                            @if (! $c->notes && $c->photos->isEmpty())<span style="color:#666;">—</span>@endif
+                        </td>
                         <td>
                             <form method="POST" action="{{ route('mucamas.cleanings.destroy', $c) }}" onsubmit="return confirm('¿Eliminar este aseo ({{ $c->staff->name }} · {{ $c->room->name }})? Solo se borra el registro, no la habitación.')">
                                 @csrf @method('DELETE')

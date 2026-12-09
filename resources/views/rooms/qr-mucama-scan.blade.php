@@ -17,6 +17,13 @@
         .scan-box video { width:100%; height:100%; object-fit:cover; display:block; }
         .scan-frame { position:absolute; inset:12%; border:3px solid #ff7918; border-radius:16px; box-shadow:0 0 0 2000px rgba(0,0,0,.35); pointer-events:none; }
         .status-line { text-align:center; font-size:14px; color:#bbb; margin-top:14px; min-height:20px; }
+        .report { background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:14px; margin-bottom:16px; }
+        .report label { display:block; font-size:13px; font-weight:700; color:#ddd; margin-bottom:6px; }
+        .report textarea { width:100%; min-height:80px; background:#111; color:#eee; border:1px solid #444; border-radius:8px; padding:10px; font:inherit; font-size:14px; }
+        .report .pick { display:inline-block; margin-top:10px; background:#2a2a2a; border:1px solid #444; color:#eee; padding:10px 14px; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; }
+        .report .hint { color:#888; font-size:12px; margin-top:8px; }
+        .report .thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+        .report .thumbs img { width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid #444; }
         .errors { background:#3a1c1c; border:1px solid #7a2d2d; color:#f3b8b8; padding:14px 16px; border-radius:10px; font-size:14px; margin-bottom:16px; }
     </style>
 </head>
@@ -31,13 +38,23 @@
     @endif
     <div id="errors-box"></div>
 
+    @if (! empty($withReport))
+        <div class="report">
+            <label for="rep-notes">Nota para recepción (opcional)</label>
+            <textarea id="rep-notes" maxlength="1000" placeholder="Ej.: falta una toalla, mancha en la alfombra, ampolleta quemada…"></textarea>
+            <label class="pick" for="rep-photos">📷 Agregar fotos (opcional)</label>
+            <input id="rep-photos" type="file" accept="image/*" multiple style="display:none;">
+            <div class="thumbs" id="rep-thumbs"></div>
+            <div class="hint">Hasta 5 fotos. Después escanea el QR para terminar.</div>
+        </div>
+    @endif
     <div class="scan-box">
         <video id="qr-video" autoplay muted playsinline></video>
         <div class="scan-frame"></div>
     </div>
     <div class="status-line" id="status-line">Pidiendo acceso a la cámara…</div>
 
-    <form id="action-form" method="POST" action="{{ $formAction }}" style="display:none;">@csrf</form>
+    <form id="action-form" method="POST" action="{{ $formAction }}" enctype="multipart/form-data" style="display:none;">@csrf</form>
 </div>
 
 <canvas id="qr-canvas" style="display:none;"></canvas>
@@ -55,6 +72,56 @@
         const wrongText = @json($wrongText);
         let scanning = false;
         let rafId = null;
+
+        // Nota y fotos (solo al terminar): las fotos se achican en el celular antes de enviarlas.
+        const picked = [];
+        const photoInput = document.getElementById('rep-photos');
+        function shrink(file) {
+            return new Promise(function (resolve) {
+                const img = new Image();
+                const url = URL.createObjectURL(file);
+                img.onload = function () {
+                    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+                    const c = document.createElement('canvas');
+                    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                    c.toBlob(function (b) { URL.revokeObjectURL(url); resolve(b ? new File([b], 'foto.jpg', { type: 'image/jpeg' }) : file); }, 'image/jpeg', 0.75);
+                };
+                img.onerror = function () { resolve(file); };
+                img.src = url;
+            });
+        }
+        if (photoInput) {
+            photoInput.addEventListener('change', async function () {
+                for (const f of Array.from(photoInput.files)) {
+                    if (picked.length >= 5) break;
+                    const small = await shrink(f);
+                    picked.push(small);
+                    const t = document.createElement('img');
+                    t.src = URL.createObjectURL(small);
+                    document.getElementById('rep-thumbs').appendChild(t);
+                }
+                photoInput.value = '';
+            });
+        }
+        function submitForm() {
+            const form = document.getElementById('action-form');
+            const notes = document.getElementById('rep-notes');
+            if (notes && notes.value.trim()) {
+                const n = document.createElement('input');
+                n.type = 'hidden'; n.name = 'notes'; n.value = notes.value.trim();
+                form.appendChild(n);
+            }
+            if (picked.length) {
+                const fi = document.createElement('input');
+                fi.type = 'file'; fi.name = 'photos[]'; fi.multiple = true; fi.style.display = 'none';
+                const dt = new DataTransfer();
+                picked.forEach(function (f) { dt.items.add(f); });
+                fi.files = dt.files;
+                form.appendChild(fi);
+            }
+            form.submit();
+        }
 
         function retry(message) {
             statusLine.textContent = message;
@@ -90,7 +157,7 @@
             }).then(function (r) {
                 if (!r.ok) throw new Error('scan failed');
                 statusLine.textContent = '¡Listo!';
-                document.getElementById('action-form').submit();
+                submitForm();
             }).catch(function () { retry('No se pudo confirmar el escaneo -- prueba de nuevo.'); });
         }
 

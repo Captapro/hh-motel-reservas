@@ -5,9 +5,10 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Un aseo de una mucama: de "Empezar aseo" a "Terminar aseo". */
-#[Fillable(['room_id', 'staff_id', 'started_at', 'finished_at'])]
+#[Fillable(['room_id', 'staff_id', 'started_at', 'finished_at', 'notes'])]
 class RoomCleaning extends Model
 {
     protected function casts(): array
@@ -23,6 +24,11 @@ class RoomCleaning extends Model
     public function staff(): BelongsTo
     {
         return $this->belongsTo(Staff::class);
+    }
+
+    public function photos(): HasMany
+    {
+        return $this->hasMany(CleaningPhoto::class);
     }
 
     public function minutes(): ?int

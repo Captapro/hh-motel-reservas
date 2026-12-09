@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\CleaningPhoto;
 use App\Models\Room;
 use App\Models\RoomCleaning;
 use App\Models\ShiftNote;
 use App\Models\Staff;
 use App\Services\Booking\AseoAutoConfirm;
+use App\Services\Booking\InspectionPhotoStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,6 +33,7 @@ class MucamaWorkController extends Controller
             'wrongText' => 'Ese es el QR de otro Playroom. Busca el de '.$room->name.'.',
             'confirmUrl' => route('mucamas.work.scan.confirm', $room),
             'formAction' => route($accion === 'empezar' ? 'mucamas.work.start' : 'mucamas.work.finish', $room),
+            'withReport' => $accion === 'terminar',
         ]);
     }
 
@@ -89,7 +92,24 @@ class MucamaWorkController extends Controller
         }
         $request->session()->forget('mucama_qr_at.'.$room->id);
 
-        $cleaning->update(['finished_at' => now()]);
+        $report = $request->validate([
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'photos' => ['nullable', 'array', 'max:5'],
+            'photos.*' => ['image', 'max:12288'],
+        ], ['photos.*.image' => 'Una de las fotos no se pudo leer.', 'photos.*.max' => 'Una foto pesa demasiado.']);
+        $notes = trim((string) ($report['notes'] ?? ''));
+
+        $cleaning->update(['finished_at' => now()] + ($notes !== '' ? ['notes' => $notes] : []));
+
+        $store = app(InspectionPhotoStore::class);
+        foreach ($request->file('photos', []) as $file) {
+            [$data, $mime] = $store->compress((string) file_get_contents($file->getRealPath()));
+            CleaningPhoto::create(['room_cleaning_id' => $cleaning->id, 'mime' => $mime, 'data' => base64_encode($data), 'size' => strlen($data), 'created_at' => now()]);
+        }
+        // La nota también va al cuaderno de novedades para que recepción la vea al entrar al turno.
+        if ($notes !== '') {
+            ShiftNote::create(['staff_id' => $mucama->id, 'category' => 'Playroom', 'body' => 'Aseo de '.$room->name.': '.$notes, 'room_id' => $room->id, 'urgent' => false, 'pending' => false]);
+        }
 
         if ($room->operational_status === 'aseo' && ! $room->aseo_reported_at) {
             $old = $room->only(['aseo_reported_by', 'aseo_reported_at']);

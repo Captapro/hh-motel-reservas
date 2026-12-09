@@ -61,6 +61,12 @@ class MucamaActivityController extends Controller
      * ese registro: ni la habitación ni su estado ni ninguna reserva. Si estaba
      * abierto, la mucama queda libre para empezar otro.
      */
+    /** Foto adjunta a un aseo (solo con sesión del sistema). */
+    public function cleaningPhoto(\App\Models\CleaningPhoto $photo): \Illuminate\Http\Response
+    {
+        return response($photo->contents(), 200, ['Content-Type' => $photo->mime, 'Cache-Control' => 'private, max-age=86400']);
+    }
+
     public function destroyCleaning(RoomCleaning $cleaning): RedirectResponse
     {
         $cleaning->loadMissing(['room', 'staff']);
@@ -77,7 +83,7 @@ class MucamaActivityController extends Controller
     /** Aseos del día con su duración y el tiempo que pasó desde el aseo anterior de la misma mucama. */
     private function todaysCleanings(Carbon $today): Collection
     {
-        return RoomCleaning::with(['room', 'staff'])->where('started_at', '>=', $today)->orderBy('started_at')->get()
+        return RoomCleaning::with(['room', 'staff', 'photos' => fn ($q) => $q->select('id', 'room_cleaning_id')])->where('started_at', '>=', $today)->orderBy('started_at')->get()
             ->groupBy('staff_id')
             ->flatMap(function (Collection $rows) {
                 $previous = null;

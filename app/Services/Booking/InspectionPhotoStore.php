@@ -35,6 +35,9 @@ class InspectionPhotoStore
     /** Borra las fotos vencidas y las quita de la lista de su inspección. Devuelve cuántas borró. */
     public function prune(): int
     {
+        if (Schema::hasTable('cleaning_photos')) {
+            \App\Models\CleaningPhoto::where('created_at', '<', now()->subDays(\App\Models\CleaningPhoto::RETENTION_DAYS))->delete();
+        }
         if (! Schema::hasTable('inspection_photos')) {
             return 0;
         }
