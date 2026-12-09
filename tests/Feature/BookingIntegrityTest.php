@@ -505,6 +505,22 @@ class BookingIntegrityTest extends TestCase
         $this->assertEqualsWithDelta(Carbon::parse('2026-10-05 12:40')->timestamp, $booking->fresh()->checked_in_at->timestamp, 1);
     }
 
+    public function test_check_in_with_more_people_than_booked_charges_the_extra_person(): void
+    {
+        $booking = $this->booking(['guests_count' => 2]); // GO base 2: 20000
+        $this->payRoom($booking);
+        Carbon::setTestNow(Carbon::parse('2026-10-05 12:10'));
+
+        $this->post(route('bookings.checkin', $booking->code), ['guest_names' => "Ana Perez\nLuis Soto"])->assertSessionHasNoErrors();
+
+        $fresh = $booking->fresh();
+        $this->assertSame(3, (int) $fresh->guests_count);
+        $this->assertSame(30000, (int) $fresh->price_final);
+        $this->assertSame(10000, (int) $fresh->extra_guests_fee);
+        $this->assertSame(10000, $fresh->balanceDue());
+        $this->assertNotNull($fresh->checked_in_at);
+    }
+
     public function test_real_arrival_after_midnight_takes_the_time_as_yesterdays(): void
     {
         $booking = $this->booking(['guests_count' => 1, 'starts_at' => Carbon::parse('2026-10-05 19:25')]);

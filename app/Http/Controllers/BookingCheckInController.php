@@ -213,6 +213,17 @@ class BookingCheckInController extends Controller
             ]);
         }
 
+        // Llegaron más personas que las contratadas (ej. reserva online para 2 y entran 3):
+        // se sube el número de personas y se recalcula el precio, así queda el saldo por cobrar.
+        $people = 1 + count($guestNames);
+        if ($people > (int) $booking->guests_count) {
+            $error = $this->syncGuestCount($booking, $people);
+            if ($error) {
+                return back()->withInput()->withErrors(['guest_names' => $error]);
+            }
+            $booking->refresh();
+        }
+
         // Documento y nacionalidad del titular: obligatorios para habilitar el
         // Playroom. Solo se piden si faltan en su ficha (por ejemplo, reservas
         // del catálogo), y lo que se ingresa acá completa la ficha.
@@ -444,10 +455,36 @@ class BookingCheckInController extends Controller
         }
         $v = $request->validate(['name' => ['required_without:first_name', 'nullable', 'string', 'max:120'], 'first_name' => ['nullable', 'string', 'max:60'], 'last_name' => ['nullable', 'string', 'max:60'], 'id_document' => ['nullable', 'string', 'max:20']]);
         $fullName = trim(($v['first_name'] ?? '').' '.($v['last_name'] ?? '')) ?: trim($v['name'] ?? '');
+        // Si con este acompañante hay más personas que las contratadas, se cobra la persona adicional.
+        $people = 1 + $booking->guests()->count() + 1;
+        if ($people > (int) $booking->guests_count) {
+            $error = $this->syncGuestCount($booking, $people);
+            if ($error) {
+                return back()->withErrors(['guest' => $error]);
+            }
+        }
         $guest = BookingGuest::create(['booking_id' => $booking->id, 'name' => $fullName, 'id_document' => filled($v['id_document'] ?? null) ? mb_strtoupper(trim($v['id_document'])) : null]);
         AuditLog::record(auth()->id(), 'reserva.acompanante_agregado', 'Booking', $booking->id, null, ['guest_id' => $guest->id]);
 
         return back()->with('status', 'Acompañante registrado.');
+    }
+
+    /** Sube las personas de la reserva (mismo horario y Playroom) y recalcula el precio; devuelve un error o null. */
+    private function syncGuestCount(Booking $booking, int $people): ?string
+    {
+        try {
+            app(\App\Services\Booking\BookingService::class)->reschedule($booking, [
+                'room' => $booking->room,
+                'starts_at' => $booking->starts_at,
+                'duration_minutes' => (int) $booking->duration_minutes,
+                'guests_count' => $people,
+                'updated_by' => auth()->id(),
+            ]);
+        } catch (\App\Exceptions\RoomNotAvailableException|\App\Exceptions\PricingException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
     }
 
     /**
