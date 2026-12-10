@@ -334,7 +334,7 @@
                 </form>
             @else
                 @php
-                    $creditMessage = "Hola {$booking->customer->name}, tu saldo a favor en HH Motel quedó guardado.\n\n"
+                    $creditMessage = "Hola {$booking->customer->name}, tu saldo a favor en HH quedó guardado.\n\n"
                         ."Código: {$storeCredit->code}\n"
                         ."Saldo: $".number_format($storeCredit->balance, 0, ',', '.')."\n"
                         ."Válido hasta: ".$storeCredit->expires_at->timezone($tzS)->format('d/m/Y')."\n\n"
