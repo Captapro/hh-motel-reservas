@@ -5,19 +5,19 @@
     $endingSoon = ($status['current_booking'] ?? null) && $status['current_booking']->checked_in_at
         && ($status['eta_minutes'] ?? -1) >= 0 && $status['eta_minutes'] <= 10;
 @endphp
+@php $cardBalance = ($status['current_booking'] ?? null) && in_array($status['current_booking']->booking_status, ['CHECK_IN', 'CONFIRMADA', 'PENDIENTE_PAGO'], true) ? $status['current_booking']->balanceDue() : 0; @endphp
 @php $aseoLevel = ($entry['aseo_priority'] ?? null) ? \App\Support\AseoPriority::for($entry['aseo_priority']) : null; @endphp
-<div class="card cat-{{ Str::slug($room->category->name) }} {{ in_array($room->id, $offeredRoomIds ?? [], true) ? 'offered-now' : '' }} {{ $aseoLevel ? 'aseo-first '.$aseoLevel['class'] : '' }} {{ $needsMaintenance ? 'needs-maintenance' : '' }} {{ (($status['eta_minutes'] ?? 0) < 0 && ($status['current_booking'] ?? null)) ? 'overdue-room' : '' }} {{ $status['upcoming_count'] > 0 ? 'has-upcoming' : '' }} {{ $endingSoon ? 'ending-soon' : '' }}" @if ($endingSoon) data-ending-soon="{{ $status['current_booking']->code }}" @endif data-wing="{{ $room->wing ?? 'none' }}" data-href="{{ $cardTarget }}">
+<div class="card cat-{{ Str::slug($room->category->name) }} {{ in_array($room->id, $offeredRoomIds ?? [], true) ? 'offered-now' : '' }} {{ $aseoLevel ? 'aseo-first '.$aseoLevel['class'] : '' }} {{ $needsMaintenance ? 'needs-maintenance' : '' }} {{ (($status['eta_minutes'] ?? 0) < 0 && ($status['current_booking'] ?? null)) ? 'overdue-room' : '' }} {{ $status['upcoming_count'] > 0 ? 'has-upcoming' : '' }} {{ $endingSoon ? 'ending-soon' : '' }} {{ $cardBalance > 0 ? 'has-balance' : '' }}" @if ($endingSoon) data-ending-soon="{{ $status['current_booking']->code }}" @endif data-wing="{{ $room->wing ?? 'none' }}" data-href="{{ $cardTarget }}">
     @if ($aseoLevel)
         <span class="aseo-priority {{ $aseoLevel['class'] }}" title="Tiene una reserva: conviene limpiarlo primero">{{ $aseoLevel['text'] }}@if (($status['next_booking'] ?? null)?->origin === 'catalogo') <span title="Reserva en línea">🌐</span>@endif</span>
+    @endif
+    @if ($cardBalance > 0)
+        <span class="balance-tag" title="No se puede hacer el check-out hasta cobrar el saldo">Saldo pendiente ${{ number_format($cardBalance, 0, ',', '.') }}</span>
     @endif
     <div class="card-head">
         <b>{{ $room->name }}</b>
         @if ($status['current_booking'] ?? null)
             @include('rooms._origin', ['booking' => $status['current_booking']])
-            @php $cardBalance = in_array($status['current_booking']->booking_status, ['CHECK_IN', 'CONFIRMADA', 'PENDIENTE_PAGO'], true) ? $status['current_booking']->balanceDue() : 0; @endphp
-            @if ($cardBalance > 0)
-                <span class="balance-tag" title="Saldo pendiente de ${{ number_format($cardBalance, 0, ',', '.') }}">Saldo pendiente ${{ number_format($cardBalance, 0, ',', '.') }}</span>
-            @endif
             <button type="button" class="card-expand" title="Ver acciones rápidas" aria-label="Ver acciones rápidas de {{ $room->name }}">▾</button>
         @endif
         @if ($offer)

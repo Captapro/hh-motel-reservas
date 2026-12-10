@@ -386,11 +386,13 @@
         html.compact:not(.chips) .section.ocupadas .card:not(.open) .eta { order:2; flex:1 1 0; min-width:0; margin:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
                 /* Lo urgente no se esconde con la tarjeta cerrada. */
         /* Saldo pendiente: etiqueta visible en todas las vistas. */
-        .balance-tag { display:inline-block; font-size:10.5px; font-weight:800; letter-spacing:.02em; color:#1a1200; background:#ffc233; border-radius:999px; padding:2px 8px; white-space:nowrap; }
+        .card.has-balance { position:relative; margin-top:10px; }
+        .card .balance-tag { position:absolute; top:-10px; right:10px; z-index:2; display:inline-block !important; font-size:11px; font-weight:800; line-height:1.4; color:#fff; background:#dc2626; border-radius:999px; padding:2px 9px; white-space:nowrap; box-shadow:0 0 0 2px #1c1c1c; }
         .card-expand { display:none; }
         html.compact:not(.chips) .section.ocupadas .card .card-expand { display:inline-flex; align-items:center; justify-content:center; margin-left:auto; width:26px; height:22px; padding:0; border:1px solid #444; border-radius:6px; background:transparent; color:#bbb; font-size:12px; cursor:pointer; }
         html.compact:not(.chips) .section.ocupadas .card .card-expand:hover { border-color:#ff7918; color:#ff7918; }
         html.compact:not(.chips) .section.ocupadas .card.open .card-expand { transform:rotate(180deg); }
+        html.compact:not(.chips) .section.ocupadas .card:not(.open) > .balance-tag.balance-tag { display:inline-block !important; }
         html.compact:not(.chips) .section.ocupadas .card:not(.open):has(.checkin-btn)::after { content:'Falta check-in'; order:3; flex:0 0 auto; color:#ffb379; font-size:11px; font-weight:700; }
         /* En aseo con reserva: van primero; el borde y la etiqueta suben con lo que falta (12, 6 y 3 horas). No cambian el tamaño de la tarjeta. */
         .section.aseo .grid { margin-top:14px; row-gap:16px; }
