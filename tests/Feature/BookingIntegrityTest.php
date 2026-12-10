@@ -1780,6 +1780,23 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(['Sep. 2026', 'Oct. 2026', 'Nov. 2026'], $rows->pluck('label')->all());
         $this->assertEquals(['value' => 35000, 'count' => 1, 'source' => 'planilla'], array_intersect_key($rows->first(), array_flip(['value', 'count', 'source'])));
         $this->assertSame('sistema', $rows->last()['source']);
+
+        // Producción guarda la caché en la base y no deja leer objetos de vuelta
+        // (cache.serializable_classes = false): la segunda carga, ya desde la caché, no debe romperse.
+        config(['cache.default' => 'file', 'cache.serializable_classes' => false]);
+        \Illuminate\Support\Facades\Cache::flush();
+        foreach ([1, 2] as $load) {
+            $again = $monthly->invoke(new AnalyticsController, 'revenue', null)['rows'];
+            $this->assertSame(['Sep. 2026', 'Oct. 2026', 'Nov. 2026'], $again->pluck('label')->all(), 'carga '.$load);
+        }
+        foreach (['2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $segments = new \ReflectionMethod(AnalyticsController::class, 'segments');
+        foreach ([1, 2] as $load) {
+            $this->assertIsInt($segments->invoke(new AnalyticsController)['nuevo']);
+        }
+        \Illuminate\Support\Facades\Cache::flush();
     }
 
     public function test_records_extras_and_returning_clients_keep_adding_system_days_after_the_planilla(): void

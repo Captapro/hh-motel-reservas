@@ -436,7 +436,11 @@ class AnalyticsController extends Controller
 
         // Meses antes del sistema: se completan con la planilla histórica cargada (solo sin
         // filtro de categoría; la planilla no trae las categorías de hoy). Antes salían en $0.
-        $planilla = $categoryId ? collect() : Cache::remember('analytics.planilla_months', self::SLOW_BLOCK_SECONDS, fn () => app(HistoricalDataService::class)->monthsForHistory())
+        // La caché solo guarda datos simples (config cache.serializable_classes = false): se guarda
+        // el mes como texto y se vuelve a armar la fecha al leer.
+        $planilla = $categoryId ? collect() : collect(Cache::remember('analytics.planilla_months.v2', self::SLOW_BLOCK_SECONDS,
+            fn () => app(HistoricalDataService::class)->monthsForHistory()->map(fn (array $m) => ['month' => $m['month']->format('Y-m')] + $m)->all()))
+            ->map(fn (array $m) => ['month' => Carbon::parse($m['month'].'-01', 'America/Santiago')] + $m)
             ->keyBy(fn (array $m) => $m['month']->format('Y-m'));
 
         $monthly = collect();
