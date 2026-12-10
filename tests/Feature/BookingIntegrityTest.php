@@ -4338,7 +4338,26 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(7000, AuditLog::where('action', 'reserva.corregir_venta')->first()->new_value['saldo_pendiente'] ?? null);
     }
 
-    public function test_a_partial_refund_from_the_machine_counts_only_what_stayed_charged(): void
+    public function test_occupied_card_opens_the_booking_and_shows_pending_balance(): void
+    {
+        $debito = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
+        $booking = $this->booking(['starts_at' => Carbon::parse('2026-10-05 12:00')]);
+        $this->travelTo(Carbon::parse('2026-10-05 12:30'));
+        $booking->update(['booking_status' => 'CHECK_IN', 'checked_in_at' => $booking->starts_at]);
+        Payment::create(['booking_id' => $booking->id, 'payment_method_id' => $debito->id, 'amount' => (int) $booking->price_final - 7000, 'status' => 'aprobado']);
+
+        foreach (['2026_09_15_231000_create_room_inspections_table.php', '2026_09_15_234000_add_round_details_to_room_inspections.php', '2026_12_10_170000_add_resolution_to_room_inspections.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $html = view('rooms._card', ['entry' => ['room' => $this->room->fresh(), 'status' => [
+            'occupancy' => 'ocupada', 'current_booking' => $booking->fresh(), 'next_booking' => null, 'eta_minutes' => 30, 'upcoming_count' => 0,
+        ]]])->render();
+        $this->assertStringContainsString('data-href="'.route('reservations.show', $booking->code).'"', $html);
+        $this->assertStringContainsString('Saldo pendiente $7.000', $html);
+        $this->assertStringContainsString('card-expand', $html);
+    }
+
+        public function test_a_partial_refund_from_the_machine_counts_only_what_stayed_charged(): void
     {
         config(['services.mercadopago.access_token' => 'tok']);
         $this->travelTo(Carbon::parse('2026-11-03 20:00'));

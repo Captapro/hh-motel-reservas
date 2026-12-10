@@ -385,7 +385,12 @@
         html.compact:not(.chips) .section.ocupadas .card:not(.open) .eta[style], html.compact:not(.chips) .section.ocupadas .card:not(.open) .code { display:none !important; }
         html.compact:not(.chips) .section.ocupadas .card:not(.open) .eta { order:2; flex:1 1 0; min-width:0; margin:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
                 /* Lo urgente no se esconde con la tarjeta cerrada. */
-        html.compact:not(.chips) .section.ocupadas .card:not(.open):has(.pending-balance)::after { content:'Falta cobrar'; order:3; flex:0 0 auto; color:#ffb379; font-size:11px; font-weight:700; }
+        /* Saldo pendiente: etiqueta visible en todas las vistas. */
+        .balance-tag { display:inline-block; font-size:10.5px; font-weight:800; letter-spacing:.02em; color:#1a1200; background:#ffc233; border-radius:999px; padding:2px 8px; white-space:nowrap; }
+        .card-expand { display:none; }
+        html.compact:not(.chips) .section.ocupadas .card .card-expand { display:inline-flex; align-items:center; justify-content:center; margin-left:auto; width:26px; height:22px; padding:0; border:1px solid #444; border-radius:6px; background:transparent; color:#bbb; font-size:12px; cursor:pointer; }
+        html.compact:not(.chips) .section.ocupadas .card .card-expand:hover { border-color:#ff7918; color:#ff7918; }
+        html.compact:not(.chips) .section.ocupadas .card.open .card-expand { transform:rotate(180deg); }
         html.compact:not(.chips) .section.ocupadas .card:not(.open):has(.checkin-btn)::after { content:'Falta check-in'; order:3; flex:0 0 auto; color:#ffb379; font-size:11px; font-weight:700; }
         /* En aseo con reserva: van primero; el borde y la etiqueta suben con lo que falta (12, 6 y 3 horas). No cambian el tamaño de la tarjeta. */
         .section.aseo .grid { margin-top:14px; row-gap:16px; }
@@ -918,8 +923,8 @@
             const none = document.getElementById('disponibles-none');
             if (none) none.classList.toggle('cat-hidden', shown > 0);
         }
-        // Ocupadas: un toque abre la tarjeta y deja a la vista sus acciones. Se recuerda
-        // cuál quedó abierta porque el tablero se recarga solo cada 30 segundos.
+        // Ocupadas: tocar la tarjeta abre la reserva; la flechita ▾ la despliega y deja a la vista
+        // sus acciones rápidas. Se recuerda cuál quedó abierta porque el tablero se refresca solo.
         (function () {
             const KEY = 'hh-board-open-occupied';
             const cards = () => document.querySelectorAll('.section.ocupadas .card');
@@ -940,10 +945,18 @@
                 if (!html.contains('compact') || html.contains('chips')) return;
                 // Tocar fuera la cierra; ya abierta, la tarjeta funciona como siempre.
                 if (!card) { if (document.querySelector('.section.ocupadas .card.open')) open(null); return; }
-                if (!card.classList.contains('open')) {
+                if (e.target.closest('.card-expand')) {
                     e.preventDefault();
                     e.stopPropagation();
-                    open(card);
+                    open(card.classList.contains('open') ? null : card);
+                    return;
+                }
+                // Botones, links y formularios de la tarjeta funcionan como siempre.
+                if (e.target.closest('a, button, form, details, select, input, label')) return;
+                if (card.dataset.href) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    window.location.href = card.dataset.href;
                 }
             }, true);
         })();

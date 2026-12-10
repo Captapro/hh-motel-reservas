@@ -14,6 +14,11 @@
         <b>{{ $room->name }}</b>
         @if ($status['current_booking'] ?? null)
             @include('rooms._origin', ['booking' => $status['current_booking']])
+            @php $cardBalance = in_array($status['current_booking']->booking_status, ['CHECK_IN', 'CONFIRMADA', 'PENDIENTE_PAGO'], true) ? $status['current_booking']->balanceDue() : 0; @endphp
+            @if ($cardBalance > 0)
+                <span class="balance-tag" title="Saldo pendiente de ${{ number_format($cardBalance, 0, ',', '.') }}">Saldo pendiente ${{ number_format($cardBalance, 0, ',', '.') }}</span>
+            @endif
+            <button type="button" class="card-expand" title="Ver acciones rápidas" aria-label="Ver acciones rápidas de {{ $room->name }}">▾</button>
         @endif
         @if ($offer)
             <span class="offer-badge" title="{{ $offer['label'] }}">{{ $offer['tag'] }}</span>
