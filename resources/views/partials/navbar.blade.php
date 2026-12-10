@@ -5,6 +5,15 @@
     .hh-navbar a { color:#aaa; text-decoration:none; font-size:13px; padding:6px 11px; border-radius:6px; }
     .hh-navbar a.hh-active, .hh-navbar a:hover { background:#222; color:#fff; }
     .hh-navbar .hh-spacer { flex:1; }
+    .hh-reception { position:relative; }
+    .hh-reception summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid #d1d5db; border-radius:7px; background:#fff !important; color:#1f2937 !important; font-size:12.5px; font-weight:600; white-space:nowrap; opacity:1 !important; }
+    .hh-reception summary::-webkit-details-marker { display:none; }
+    .hh-reception .hh-dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#9ca3af; margin-right:5px; }
+    .hh-reception .hh-dot.on { background:#16a34a; } .hh-reception .hh-dot.idle { background:#f59e0b; } .hh-reception .hh-dot.off { background:#9ca3af; }
+    .hh-reception-pop { position:absolute; left:0; top:calc(100% + 6px); z-index:9990; min-width:260px; background:#fff; color:#1f2937; border:1px solid #e5e7eb; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.15); padding:6px 0; }
+    .hh-reception-row { padding:8px 12px; font-size:12.5px; line-height:1.45; color:#4b5563; border-bottom:1px solid #f3f4f6; white-space:normal; }
+    .hh-reception-row:last-child { border-bottom:0; }
+    .hh-reception-row b { color:#111827; display:flex; align-items:center; font-size:13px; }
     .hh-navbar .hh-new-btn { background:#ff7918; color:#fff !important; padding:9px 16px; border-radius:7px; font-size:13.5px; font-weight:600; white-space:nowrap; }
     .hh-navbar .hh-new-btn:hover { background:#df6209; }
     .hh-navbar .hh-new-btn.hh-alt-btn { background:transparent !important; border:1px solid #ff7918; color:#ff7918 !important; box-shadow:none; }
@@ -131,6 +140,26 @@
             @if (auth()->user()->isRecepcion() || auth()->user()->isAdministrador())
                 @include('partials.hh-sound')
                 <button type="button" id="hh-sound-btn" data-state="on" aria-label="Sonido de alarmas" title="Sonido de alarmas">🔊</button>
+            @endif
+            @if (auth()->user()->isAdministrador())
+                @php $hhReception = \App\Support\ReceptionPresence::current(); $hhOnline = $hhReception->where('active', true); @endphp
+                <details class="hh-reception">
+                    <summary title="Quién tiene la sesión de recepción abierta">
+                        <span class="hh-dot {{ $hhOnline->isNotEmpty() ? 'on' : ($hhReception->isNotEmpty() ? 'idle' : 'off') }}"></span>
+                        Recepción: {{ $hhOnline->isNotEmpty() ? $hhOnline->pluck('name')->implode(', ') : ($hhReception->isNotEmpty() ? $hhReception->first()['name'].' (inactivo)' : 'nadie') }}
+                    </summary>
+                    <div class="hh-reception-pop">
+                        @forelse ($hhReception as $p)
+                            <div class="hh-reception-row">
+                                <b><span class="hh-dot {{ $p['active'] ? 'on' : 'idle' }}"></span>{{ $p['name'] }}</b>
+                                <div>{{ $p['shift_since'] ? 'Turno abierto desde '.$p['shift_since']->timezone('America/Santiago')->format('H:i') : 'Sin turno abierto' }}</div>
+                                <div>{{ $p['last_seen'] ? ($p['active'] ? 'Usando el sistema ahora' : 'Último movimiento '.$p['last_seen']->timezone('America/Santiago')->format('H:i')) : 'Sin sesión abierta en la última hora' }}@if ($p['device']) · {{ $p['device'] }}@endif</div>
+                            </div>
+                        @empty
+                            <div class="hh-reception-row">Ningún anfitrión con turno abierto ni sesión usada en la última hora.</div>
+                        @endforelse
+                    </div>
+                </details>
             @endif
             @if (auth()->user()->isAdministrador() && ($hhShiftAlerts = \App\Models\ShiftHandover::pendingReviewCount()) > 0)
                 <a href="{{ route('cash.shifts') }}" style="background:#ffc233; color:#3a2a00; font-weight:700;">⚠ Turnos con diferencias ({{ $hhShiftAlerts }})</a>

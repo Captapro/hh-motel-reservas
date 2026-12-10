@@ -2502,6 +2502,27 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(1, $page->viewData('rows')->where('pending', false)->count());
     }
 
+    public function test_admin_sees_who_is_at_reception_in_the_top_bar(): void
+    {
+        foreach (['2026_09_22_010022_add_pin_to_staff_table.php', '2026_09_22_010843_add_last_qr_scan_to_staff_table.php', '2026_09_22_012410_create_staff_shift_logs_table.php',
+            '2026_09_25_231158_add_user_id_to_staff_shift_logs_table.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $host = User::factory()->create(['role' => 'recepcion', 'name' => 'Ana Anfitriona', 'is_active' => true]);
+        User::factory()->create(['role' => 'recepcion', 'name' => 'Luis Sin Turno', 'is_active' => true]);
+        $admin = User::factory()->create(['role' => 'administrador']);
+
+        $this->actingAs($admin)->get(route('aseo.daily'))->assertOk()->assertSee('Recepción: nadie');
+
+        \App\Models\StaffShiftLog::create(['user_id' => $host->id, 'started_at' => now()->subHours(2)]);
+        $people = \App\Support\ReceptionPresence::current();
+        $this->assertSame(['Ana Anfitriona'], $people->pluck('name')->all());
+        $this->actingAs($admin)->get(route('aseo.daily'))->assertOk()->assertSee('Ana Anfitriona (inactivo)')->assertSee('Turno abierto desde');
+
+        // Recepción no ve el aviso.
+        $this->actingAs($host)->get(route('aseo.daily'))->assertDontSee('Recepción: ')->assertDontSee('Turno abierto desde');
+    }
+
     public function test_reactivation_is_refused_when_the_slot_was_taken_or_the_time_already_passed(): void
     {
         Cache::flush();
