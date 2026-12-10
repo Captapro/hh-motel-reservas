@@ -29,6 +29,7 @@ class ShiftHandoverTest extends TestCase
             '2026_08_18_120011_create_bookings_table.php',
             '2026_08_18_120015_create_payment_methods_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_09_15_233000_add_voucher_receipt_to_payments.php',
             '2026_09_29_100000_add_request_token_to_payments.php',
             '2026_08_18_120018_create_audit_logs_table.php',

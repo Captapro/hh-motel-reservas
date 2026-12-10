@@ -47,6 +47,7 @@ class MetaMessagingPurchaseTest extends TestCase
             '2026_11_10_150000_add_stock_deducted_at_to_booking_addons.php',
             '2026_08_18_120015_create_payment_methods_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_08_18_120020_create_tracking_data_table.php',
             '2026_11_03_000000_add_marketing_tracking.php',
             '2026_11_11_130000_create_booking_ad_origins_table.php',

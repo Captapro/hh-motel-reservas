@@ -511,8 +511,20 @@ class BookingService
                 $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
                 $room = Room::with('category')->findOrFail($booking->room_id);
 
-                if ($booking->booking_status !== 'EXPIRADA') {
-                    throw new RoomNotAvailableException('Solo se pueden reactivar reservas vencidas.');
+                // Una CANCELADA solo vuelve si conserva dinero pagado: es el cliente que
+                // canceló y prefiere otra fecha en vez de la devolución. Sin pago no hay
+                // nada que mover: se le crea una reserva nueva.
+                $cancelledPaid = $booking->booking_status === 'CANCELADA' && $booking->paidAmount() > 0;
+                if ($booking->booking_status !== 'EXPIRADA' && ! $cancelledPaid) {
+                    throw new RoomNotAvailableException($booking->booking_status === 'CANCELADA'
+                        ? 'Esta reserva cancelada no tiene pagos vigentes: crea una reserva nueva.'
+                        : 'Solo se pueden reactivar reservas vencidas o canceladas con pago.');
+                }
+                if ($booking->checked_in_at) {
+                    throw new RoomNotAvailableException('Esta reserva ya tuvo check-in: no se puede reactivar.');
+                }
+                if ($cancelledPaid && ($credit = $booking->activeStoreCredit())) {
+                    throw new RoomNotAvailableException('Su pago está en el código de saldo a favor '.$credit->code.': úsalo en una reserva nueva o anúlalo primero.');
                 }
                 if ($startsAt->lt(now()->subMinutes(5))) {
                     throw new RoomNotAvailableException('Ese horario ya pasó: elige una hora que todavía no haya empezado.');
@@ -530,14 +542,27 @@ class BookingService
 
                 $old = $booking->toArray();
                 $changed = ! $startsAt->eq($booking->starts_at);
+                $oldStartsAt = $booking->starts_at->copy();
+                $oldEndsAt = $booking->ends_at->copy();
+                $label = $cancelledPaid ? 'Cancelada reprogramada por recepción (conserva su pago)' : 'Reactivada por recepción';
+                // Al cambiar de hora, la reserva vuelve a la vida ya en el horario nuevo:
+                // si se reabriera primero en el horario viejo, chocaría (bookings_no_overlap)
+                // con quien haya tomado ese Playroom después de la cancelación o el vencimiento.
                 $booking->update([
                     'booking_status' => 'PENDIENTE_PAGO',
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
                     'expires_at' => now()->addMinutes($holdMinutes),
                     'payment_reminder_sent_at' => null,
-                    'notes' => trim(($booking->notes ? $booking->notes."\n" : '').'Reactivada por recepción'.($changed ? ' con nueva hora.' : '.')),
+                    'notes' => trim(($booking->notes ? $booking->notes."\n" : '').$label.($changed ? ' con nueva hora.' : '.')),
                 ]);
                 if ($changed) {
-                    $booking = $this->rescheduleLocked($booking->fresh(), [
+                    // rescheduleLocked recalcula el precio comparando con la hora anterior.
+                    $moving = $booking->fresh();
+                    $moving->starts_at = $oldStartsAt;
+                    $moving->ends_at = $oldEndsAt;
+                    $moving->syncOriginal();
+                    $booking = $this->rescheduleLocked($moving, [
                         'room' => $room,
                         'starts_at' => $startsAt,
                         'duration_minutes' => (int) $booking->duration_minutes,

@@ -319,6 +319,10 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::post('/reservas/{code}/cancelar', [BookingCancelController::class, 'store'])->name('bookings.cancel');
     Route::post('/reservas/{code}/mantener', [BookingHoldController::class, 'store'])->name('bookings.hold');
     Route::post('/reservas/{code}/reactivar', [BookingReactivateController::class, 'store'])->name('bookings.reactivate');
+    // Saldo a favor: código para una reserva cancelada y pagada; se usa en otra reserva.
+    Route::post('/reservas/{code}/saldo-favor', [App\Http\Controllers\StoreCreditController::class, 'store'])->name('store_credits.store');
+    Route::post('/reservas/{code}/usar-saldo-favor', [App\Http\Controllers\StoreCreditController::class, 'apply'])->name('store_credits.apply');
+    Route::post('/saldo-favor/{credit}/anular', [App\Http\Controllers\StoreCreditController::class, 'void'])->middleware('role:administrador')->name('store_credits.void');
     Route::post('/reservas/{code}/reabrir', [App\Http\Controllers\BookingReopenController::class, 'store'])->middleware('role:administrador')->name('bookings.reopen');
     Route::post('/reservas/{code}/deshacer-checkin', [App\Http\Controllers\BookingUndoCheckInController::class, 'store'])->middleware('role:administrador')->name('bookings.undo_checkin');
     Route::delete('/reservas/{code}', [BookingDeleteController::class, 'destroy'])->middleware('role:soporte')->name('bookings.destroy');

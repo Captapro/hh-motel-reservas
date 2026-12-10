@@ -131,6 +131,7 @@ class BookingIntegrityTest extends TestCase
             '2026_11_10_150000_add_stock_deducted_at_to_booking_addons.php',
             '2026_08_18_120015_create_payment_methods_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_08_18_120017_create_refunds_table.php',
             '2026_08_18_120018_create_audit_logs_table.php',
             '2026_08_19_090001_create_products_table.php',
@@ -2211,6 +2212,112 @@ class BookingIntegrityTest extends TestCase
         $pay($late)->assertRedirect(route('reservations.show', $late->code))->assertSessionHasErrors('reactivar');
         $this->assertSame('EXPIRADA', $late->fresh()->booking_status);
         $this->assertSame('PAGADA', $late->fresh()->payment_status);
+    }
+
+    public function test_cancelled_paid_booking_can_be_moved_to_a_new_date_keeping_its_payment(): void
+    {
+        // 9-dic: HH-20261209-00017 pagó en línea y canceló; quería venir otro día en vez de la devolución.
+        Cache::flush();
+        foreach (['2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $this->travelTo(Carbon::parse('2026-11-02 11:00'));
+        $method = PaymentMethod::create(['code' => 'transferencia', 'name' => 'Transferencia']);
+        $booking = $this->booking(['starts_at' => Carbon::parse('2026-11-02 14:00'), 'origin' => 'catalogo']);
+        $this->post(route('payments.store', $booking->code), [
+            'payment_method_id' => $method->id, 'amount' => $booking->balanceDue(), 'request_token' => (string) Str::uuid(), 'receipt_number' => '1',
+        ])->assertSessionHasNoErrors();
+        $paid = $booking->fresh()->paidAmount();
+        $this->post(route('bookings.cancel', $booking->code), ['reason' => 'no puede venir'])->assertSessionHasNoErrors();
+        $this->assertSame('CANCELADA', $booking->fresh()->booking_status);
+
+        // Otro cliente toma el horario original: igual se puede mover a otra hora.
+        $this->booking(['starts_at' => Carbon::parse('2026-11-02 14:00'), 'customer' => Customer::create(['name' => 'Otro', 'phone_e164' => '+56922222222'])]);
+
+        $this->get(route('reservations.show', $booking->code))->assertOk()->assertSee('Pasar a nueva fecha');
+        $this->post(route('bookings.reactivate', $booking->code), ['date' => '2026-11-02', 'time' => '16:00', 'hold_minutes' => 15])
+            ->assertRedirect(route('reservations.show', $booking->code))->assertSessionHasNoErrors();
+        $moved = $booking->fresh();
+        $this->assertSame('CONFIRMADA', $moved->booking_status);
+        $this->assertNull($moved->expires_at);
+        $this->assertSame('2026-11-02 16:00', $moved->starts_at->format('Y-m-d H:i'));
+        $this->assertSame($paid, $moved->paidAmount());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'reserva.reactivar', 'entity_id' => $booking->id]);
+
+        // Una cancelada sin pago no se reactiva: se crea una reserva nueva.
+        $unpaid = $this->booking(['starts_at' => Carbon::parse('2026-11-02 18:00'), 'customer' => Customer::create(['name' => 'Sin pago', 'phone_e164' => '+56933333333'])]);
+        $unpaid->update(['booking_status' => 'CANCELADA']);
+        $this->get(route('reservations.show', $unpaid->code))->assertOk()->assertDontSee('Pasar a nueva fecha');
+        $this->post(route('bookings.reactivate', $unpaid->code), ['date' => '2026-11-03', 'time' => '18:00', 'hold_minutes' => 15])
+            ->assertSessionHasErrors('reactivar');
+        $this->assertSame('CANCELADA', $unpaid->fresh()->booking_status);
+    }
+
+    public function test_store_credit_from_a_cancelled_paid_booking_moves_the_payment_and_keeps_the_rest(): void
+    {
+        Cache::flush();
+        foreach (['2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $this->travelTo(Carbon::parse('2026-11-02 11:00'));
+        $method = PaymentMethod::create(['code' => 'transferencia', 'name' => 'Transferencia']);
+        $pay = fn (Booking $b, int $amount) => $this->post(route('payments.store', $b->code), [
+            'payment_method_id' => $method->id, 'amount' => $amount, 'request_token' => (string) Str::uuid(), 'receipt_number' => '1',
+        ])->assertSessionHasNoErrors();
+
+        $source = $this->booking(['starts_at' => Carbon::parse('2026-11-02 14:00'), 'origin' => 'catalogo']);
+        $price = (int) $source->price_final;
+        $pay($source, $price);
+        $paidAt = $source->payments()->first()->created_at;
+        $this->post(route('bookings.cancel', $source->code))->assertSessionHasNoErrors();
+
+        // Crear el código por lo pagado, con 30 días de vigencia.
+        $this->get(route('reservations.show', $source->code))->assertSee('Crear código de saldo a favor');
+        $this->post(route('store_credits.store', $source->code))->assertSessionHasNoErrors();
+        $credit = \App\Models\StoreCredit::firstOrFail();
+        $this->assertSame($price, (int) $credit->balance);
+        $this->assertSame('2026-12-02', $credit->expires_at->toDateString());
+        $this->get(route('reservations.show', $source->code))->assertSee($credit->code)->assertSee('Enviar código por WhatsApp')->assertDontSee('Pasar a nueva fecha');
+        $this->post(route('store_credits.store', $source->code))->assertSessionHasErrors('saldo_favor');
+
+        // Con el código vigente no se devuelve el pago ni se reprograma la cancelada.
+        $payment = $source->payments()->first();
+        $this->post(route('payments.refund', [$source->code, $payment]), ['reason' => 'x'])->assertSessionHasErrors('booking');
+        $this->post(route('bookings.reactivate', $source->code), ['date' => '2026-11-02', 'time' => '16:00', 'hold_minutes' => 15])->assertSessionHasErrors('reactivar');
+
+        // Nueva reserva que ya tiene $5.000 abonados: el código cubre el resto y le sobra.
+        $target = $this->booking(['starts_at' => Carbon::parse('2026-11-02 16:00'), 'customer' => Customer::create(['name' => 'Mismo', 'phone_e164' => '+56977777777'])]);
+        $pay($target, 5000);
+        $this->get(route('reservations.show', $target->code))->assertSee('Usar saldo a favor');
+        $this->post(route('store_credits.apply', $target->code), ['credit_code' => strtolower($credit->code)])->assertSessionHasNoErrors();
+
+        $target->refresh();
+        $this->assertSame(0, $target->balanceDue());
+        $this->assertSame('CONFIRMADA', $target->booking_status);
+        $this->assertSame(5000, (int) $credit->fresh()->balance);
+        $this->assertSame(5000, $source->fresh()->paidAmount());
+        // El dinero no se duplica: la suma de pagos aprobados es lo que realmente entró, con su fecha de cobro.
+        $this->assertSame($price + 5000, (int) \App\Models\Payment::where('status', 'aprobado')->sum('amount'));
+        $moved = $target->payments()->where('notes', 'like', 'Saldo a favor%')->firstOrFail();
+        $this->assertSame($price - 5000, (int) $moved->amount);
+        $this->assertEquals($paidAt->toDateTimeString(), $moved->created_at->toDateTimeString());
+
+        // Una reserva sin saldo pendiente no usa el código; uno inventado tampoco sirve.
+        $this->post(route('store_credits.apply', $target->code), ['credit_code' => $credit->code])->assertSessionHasErrors('saldo_favor');
+        $other = $this->booking(['starts_at' => Carbon::parse('2026-11-02 18:00'), 'customer' => Customer::create(['name' => 'Otro', 'phone_e164' => '+56988888888'])]);
+        $this->post(route('store_credits.apply', $other->code), ['credit_code' => 'SF-AAAAAA'])->assertSessionHasErrors('saldo_favor');
+
+        // Vencido a los 30 días: ya no se usa.
+        $this->travelTo(Carbon::parse('2026-12-03 10:00'));
+        $this->post(route('store_credits.apply', $other->code), ['credit_code' => $credit->code])->assertSessionHasErrors('saldo_favor');
+        $this->travelTo(Carbon::parse('2026-11-02 12:00'));
+
+        // Anularlo (administrador) libera la devolución del sobrante.
+        $this->post(route('store_credits.void', $credit), ['void_reason' => 'prefiere la devolución'])->assertSessionHasNoErrors();
+        $this->assertSame('anulado', $credit->fresh()->status);
+        $this->post(route('store_credits.apply', $other->code), ['credit_code' => $credit->code])->assertSessionHasErrors('saldo_favor');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'saldo_favor.usar']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'saldo_favor.anular']);
     }
 
     public function test_reactivation_is_refused_when_the_slot_was_taken_or_the_time_already_passed(): void

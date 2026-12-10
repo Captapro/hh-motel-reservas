@@ -276,11 +276,22 @@
         @endif
     @endif
 
-    @if ($booking->booking_status === 'EXPIRADA' && ! $booking->checked_in_at)
+    @php
+        $storeCredit = \App\Models\StoreCredit::with('uses.booking:id,code')->where('source_booking_id', $booking->id)->latest('id')->first();
+        $activeCredit = $storeCredit && $storeCredit->status === 'activo' && $storeCredit->balance > 0 && ! $storeCredit->isExpired();
+        // Con un código vigente, el dinero está comprometido en el código: no se reprograma la cancelada.
+        $cancelledPaid = $booking->booking_status === 'CANCELADA' && $booking->paidAmount() > 0 && ! $activeCredit;
+    @endphp
+    @if (($booking->booking_status === 'EXPIRADA' || $cancelledPaid) && ! $booking->checked_in_at)
         @php $tzS = 'America/Santiago'; @endphp
         <div class="card reactivate-box" style="margin-bottom:14px;border:1px solid #6b5a1e;background:#2a2410;">
-            <strong style="color:#e8c76f;">Reserva vencida: ¿el cliente quiere pagarla ahora?</strong>
-            <p style="margin:6px 0 12px;font-size:13px;color:#cdbb82;">Reactívala con los mismos datos, sin crearla de nuevo. Puedes dejar la misma hora o cambiarla; si cambia, el precio se recalcula. Después aparece el link de pago para enviárselo al cliente.</p>
+            @if ($cancelledPaid)
+                <strong style="color:#e8c76f;">Reserva cancelada con ${{ number_format($booking->paidAmount(), 0, ',', '.') }} pagados: ¿el cliente quiere venir otro día?</strong>
+                <p style="margin:6px 0 12px;font-size:13px;color:#cdbb82;">En vez de devolver el dinero, pásala a una nueva fecha y hora. El pago se mantiene y la reserva queda confirmada. Si el nuevo horario cuesta más, queda saldo por cobrar; si cuesta menos, queda a favor del cliente.</p>
+            @else
+                <strong style="color:#e8c76f;">Reserva vencida: ¿el cliente quiere pagarla ahora?</strong>
+                <p style="margin:6px 0 12px;font-size:13px;color:#cdbb82;">Reactívala con los mismos datos, sin crearla de nuevo. Puedes dejar la misma hora o cambiarla; si cambia, el precio se recalcula. Después aparece el link de pago para enviárselo al cliente.</p>
+            @endif
             @error('reactivar')
                 <div style="background:#3a1c1c;border:1px solid #7a2d2d;color:#f3b8b8;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:13px;">{{ $message }}</div>
             @enderror
@@ -294,6 +305,9 @@
                     <label style="display:block;font-size:12px;color:#bbb;margin-bottom:4px;">Hora de entrada</label>
                     <input type="time" name="time" step="900" value="{{ old('time', $booking->starts_at->timezone($tzS)->format('H:i')) }}" required>
                 </div>
+                @if ($cancelledPaid)
+                    <input type="hidden" name="hold_minutes" value="15">
+                @else
                 <div>
                     <label style="display:block;font-size:12px;color:#bbb;margin-bottom:4px;">Retener por</label>
                     <select name="hold_minutes">
@@ -302,8 +316,56 @@
                         @endforeach
                     </select>
                 </div>
-                <button type="submit" style="background:#ff7918;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">Reactivar reserva</button>
+                @endif
+                <button type="submit" style="background:#ff7918;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">{{ $cancelledPaid ? 'Pasar a nueva fecha' : 'Reactivar reserva' }}</button>
             </form>
+        </div>
+    @endif
+
+    @if (($cancelledPaid && ! $booking->checked_in_at) || $storeCredit)
+        @php $tzS = 'America/Santiago'; @endphp
+        <div class="card" style="margin-bottom:14px;border:1px solid #2e5a72;background:#12202b;">
+            <strong style="color:#9edaff;">Saldo a favor</strong>
+            @if (! $storeCredit || ($storeCredit->status === 'anulado' && $cancelledPaid))
+                <p style="margin:6px 0 12px;font-size:13px;color:#b9d7e8;">¿El cliente no sabe aún cuándo volver? En vez de devolverle el dinero, crea un código por <b>${{ number_format($booking->paidAmount(), 0, ',', '.') }}</b> que dura {{ \App\Models\StoreCredit::VALID_DAYS }} días. Lo usa al reservar en la web (en «¿Tienes un cupón de descuento?») o en recepción: si la nueva reserva cuesta más paga la diferencia, y si cuesta menos el resto le queda en el código.</p>
+                <form method="POST" action="{{ route('store_credits.store', $booking->code) }}">
+                    @csrf
+                    <button type="submit" style="background:#2e7fb0;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;">Crear código de saldo a favor</button>
+                </form>
+            @else
+                @php
+                    $creditMessage = "Hola {$booking->customer->name}, tu saldo a favor en HH Motel quedó guardado.\n\n"
+                        ."Código: {$storeCredit->code}\n"
+                        ."Saldo: $".number_format($storeCredit->balance, 0, ',', '.')."\n"
+                        ."Válido hasta: ".$storeCredit->expires_at->timezone($tzS)->format('d/m/Y')."\n\n"
+                        ."Para usarlo, reserva en ".url(route('catalog.index'))." y escribe el código en «¿Tienes un cupón de descuento?», o dáselo a recepción. Si tu nueva reserva cuesta más, pagas solo la diferencia.";
+                @endphp
+                <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:baseline;margin:8px 0 10px;">
+                    <span style="font-family:monospace;font-size:20px;color:#fff;letter-spacing:1px;">{{ $storeCredit->code }}</span>
+                    <span>Saldo <b>${{ number_format($storeCredit->balance, 0, ',', '.') }}</b> de ${{ number_format($storeCredit->amount, 0, ',', '.') }}</span>
+                    <span>Vence {{ $storeCredit->expires_at->timezone($tzS)->format('d/m/Y') }}</span>
+                    <span style="font-size:11px;padding:2px 8px;border-radius:10px;background:#1f3a4b;color:#cfeaff;">{{ $storeCredit->statusLabel() }}</span>
+                </div>
+                @foreach ($storeCredit->uses as $use)
+                    <div style="font-size:13px;color:#b9d7e8;">Usado ${{ number_format($use->amount, 0, ',', '.') }} en <a href="{{ route('reservations.show', $use->booking->code) }}" style="color:#9edaff;">{{ $use->booking->code }}</a> · {{ $use->channel === 'web' ? 'web' : 'recepción' }} · {{ $use->created_at->timezone($tzS)->format('d/m H:i') }}</div>
+                @endforeach
+                @if ($storeCredit->status === 'anulado')
+                    <div style="font-size:13px;color:#f3b8b8;margin-top:6px;">Anulado: {{ $storeCredit->void_reason }}</div>
+                @endif
+                @if ($activeCredit)
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:flex-end;">
+                        <a class="whatsapp-btn" href="{{ 'https://wa.me/'.preg_replace('/[^0-9]/', '', (string) $booking->customer->phone_e164).'?text='.rawurlencode($creditMessage) }}" target="_blank" rel="noopener">Enviar código por WhatsApp</a>
+                        @if (auth()->user()?->isAdministrador())
+                            <form method="POST" action="{{ route('store_credits.void', $storeCredit) }}" style="display:flex;gap:8px;align-items:flex-end;" onsubmit="return confirm('¿Anular el código {{ $storeCredit->code }}? El cliente ya no podrá usarlo.');">
+                                @csrf
+                                <input type="text" name="void_reason" placeholder="Motivo para anular" required maxlength="255" style="min-width:220px;">
+                                <button type="submit" style="background:transparent;color:#f3b8b8;border:1px solid #7a2d2d;border-radius:8px;padding:9px 14px;cursor:pointer;">Anular código</button>
+                            </form>
+                        @endif
+                    </div>
+                    <p style="margin:10px 0 0;font-size:12px;color:#86a9bd;">Mientras el código esté vigente, el pago no se puede devolver ni la reserva pasar a otra fecha: primero hay que anular el código.</p>
+                @endif
+            @endif
         </div>
     @endif
 
@@ -678,6 +740,13 @@
                 @if ($booking->balanceDue() > 0)
                     <a class="pay-btn pay-btn-inline" href="{{ route('payments.create', ['code' => $booking->code, 'after' => 'board']) }}">Registrar pago (abono o total) →</a>
                     @include('payments._pay-link', ['booking' => $booking])
+                    @unless (in_array($booking->booking_status, ['CANCELADA', 'EXPIRADA', 'NO_SHOW', 'FINALIZADA'], true))
+                        <form method="POST" action="{{ route('store_credits.apply', $booking->code) }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;">
+                            @csrf
+                            <input type="text" name="credit_code" placeholder="Código de saldo a favor (SF-…)" maxlength="20" required style="text-transform:uppercase;flex:1;min-width:180px;">
+                            <button type="submit" style="background:#2e7fb0;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;">Usar saldo a favor</button>
+                        </form>
+                    @endunless
                 @endif
             </div>
 

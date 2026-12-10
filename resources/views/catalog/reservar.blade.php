@@ -163,11 +163,18 @@
             </div>
             <div class="coupon-warning" id="coupon-warning"></div>
         @endif
+        @if ($selectedCredit)
+            <div class="coupon-applied" data-only-step="1">
+                <span>💳 Saldo a favor <strong>{{ $selectedCredit->code }}</strong>: ${{ number_format($selectedCredit->balance, 0, ',', '.') }}. Se descuenta al pagar; si tu reserva cuesta más, pagas solo la diferencia.</span>
+                <a href="{{ route('catalog.reserve', request()->except('cupon')) }}">Quitar</a>
+            </div>
+        @endif
 
         <form method="POST" action="{{ route('catalog.reserve.store') }}" id="reserve-form">
             @csrf
             <input type="hidden" name="room_id" value="{{ $selectedRoomId ?? '' }}">
             <input type="hidden" name="coupon_code" value="{{ $selectedCoupon->code ?? '' }}">
+            <input type="hidden" name="credit_code" value="{{ $selectedCredit->code ?? '' }}">
             <div class="honey-field" aria-hidden="true">
                 <label for="website">No completar</label>
                 <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
@@ -208,14 +215,16 @@
             </label>
 
             @unless ($hasExtras)
-            @unless ($selectedCoupon)
+            @unless ($selectedCoupon || $selectedCredit)
                 {{-- Cupón con código: recarga el formulario con lo ya elegido y el cupón aplicado. --}}
                 <label for="coupon-input">¿Tienes un cupón de descuento?</label>
                 <div class="coupon-entry">
                     <input type="text" id="coupon-input" value="{{ $couponNotFound ? request('cupon') : '' }}" placeholder="Escribe tu código" autocomplete="off" autocapitalize="characters" maxlength="50">
                     <button type="button" id="coupon-apply">Aplicar</button>
                 </div>
-                @if ($couponNotFound)
+                @if ($creditError)
+                    <div class="coupon-error">{{ $creditError }}</div>
+                @elseif ($couponNotFound)
                     <div class="coupon-error">Ese cupón no existe o ya no está vigente. Revisa que esté bien escrito.</div>
                 @endif
             @endunless
@@ -248,14 +257,16 @@
                     </div>
                     <div class="extras-total" id="extras-total">Sin extras seleccionados</div>
                 </section>
-                @unless ($selectedCoupon)
+                @unless ($selectedCoupon || $selectedCredit)
                 {{-- Cupón con código: recarga el formulario con lo ya elegido y el cupón aplicado. --}}
                 <label for="coupon-input">¿Tienes un cupón de descuento?</label>
                 <div class="coupon-entry">
                     <input type="text" id="coupon-input" value="{{ $couponNotFound ? request('cupon') : '' }}" placeholder="Escribe tu código" autocomplete="off" autocapitalize="characters" maxlength="50">
                     <button type="button" id="coupon-apply">Aplicar</button>
                 </div>
-                @if ($couponNotFound)
+                @if ($creditError)
+                    <div class="coupon-error">{{ $creditError }}</div>
+                @elseif ($couponNotFound)
                     <div class="coupon-error">Ese cupón no existe o ya no está vigente. Revisa que esté bien escrito.</div>
                 @endif
             @endunless
@@ -912,7 +923,7 @@
             if (window.fbq) fbq('track', 'AddPaymentInfo');
         }, { once: true }));
     </script>
-    @unless ($selectedCoupon)
+    @unless ($selectedCoupon || $selectedCredit)
         @include('catalog._welcome-offer', ['welcomeApplyInPage' => true])
     @endunless
 </body>

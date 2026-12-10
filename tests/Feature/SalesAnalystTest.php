@@ -71,6 +71,7 @@ class SalesAnalystTest extends TestCase
             '2026_09_10_140000_create_upsell_offers_table.php',
             '2026_08_18_120015_create_payment_methods_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_08_18_120018_create_audit_logs_table.php',
             '2026_10_23_200000_create_access_permissions_table.php',
             '2026_10_27_090000_create_analyst_runs_table.php',

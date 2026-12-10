@@ -50,7 +50,9 @@ class MercadoPagoPayments
                 return 'ignorado';
             }
             $result = $this->markRefunded($existing, 'Devuelto desde Mercado Pago ('.$status.')');
-            Payment::where('external_id', 'like', $externalId.'-RESTO-%')->where('status', 'aprobado')->get()
+            // Lo trasladado con un código de saldo a favor vive en "MP-{id}-SF{n}" (en otra reserva).
+            Payment::where(fn ($q) => $q->where('external_id', 'like', $externalId.'-RESTO-%')->orWhere('external_id', 'like', $externalId.'-SF%'))
+                ->where('status', 'aprobado')->get()
                 ->each(fn (Payment $rest) => $this->markRefunded($rest, 'Devuelto desde Mercado Pago ('.$status.')'));
 
             return $result;

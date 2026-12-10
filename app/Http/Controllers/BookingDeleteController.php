@@ -21,6 +21,10 @@ class BookingDeleteController extends Controller
     {
         $booking = Booking::with(['payments', 'addons', 'customer', 'room'])->where('code', $code)->firstOrFail();
 
+        if ($credit = $booking->activeStoreCredit()) {
+            return back()->withErrors(['booking' => 'Esta reserva respalda el código de saldo a favor '.$credit->code.': anúlalo antes de eliminarla.']);
+        }
+
         if (trim((string) $request->input('confirm_text')) !== 'ELIMINAR') {
             return back()->withErrors(['booking' => 'Para eliminar la reserva tienes que escribir ELIMINAR en el cuadro de confirmación.']);
         }

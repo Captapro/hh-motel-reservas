@@ -62,6 +62,10 @@ class PublicBookingController extends Controller
         $selectedCoupon = $request->filled('cupon')
             ? CouponCode::find(Coupon::where('auto_apply', false)->where('is_active', true), (string) $request->query('cupon'))
             : null;
+        // Un código de saldo a favor (SF-…) se escribe en el mismo cuadro del cupón.
+        $creditLookup = ! $selectedCoupon && $request->filled('cupon') ? \App\Models\StoreCredit::findByCode((string) $request->query('cupon')) : null;
+        $creditError = $creditLookup?->unusableReason();
+        $selectedCredit = $creditLookup && ! $creditError ? $creditLookup : null;
 
         $durationsByCategory = RateRulePrice::whereHas('rateRule', fn ($q) => $q->where('is_active', true))
             ->select('room_category_id', 'duration_minutes')
@@ -93,7 +97,9 @@ class PublicBookingController extends Controller
             'selectedCategoryId' => $selectedCategoryId,
             'selectedRoomId' => $selectedRoomId,
             'selectedCoupon' => $selectedCoupon,
-            'couponNotFound' => $request->filled('cupon') && ! $selectedCoupon,
+            'couponNotFound' => $request->filled('cupon') && ! $selectedCoupon && ! $selectedCredit,
+            'selectedCredit' => $selectedCredit,
+            'creditError' => $creditError,
             'durationsByCategory' => $durationsByCategory,
             'catalogCombos' => $catalogCombos,
             'categoryUpsells' => $categoryUpsells,
@@ -137,6 +143,7 @@ class PublicBookingController extends Controller
             }],
             'nationality' => ['nullable', 'string', 'max:60'],
             'coupon_code' => ['nullable', 'string', 'max:50'],
+            'credit_code' => ['nullable', 'string', 'max:20'],
             'birth_date' => ['nullable', 'date', 'before_or_equal:today'],
             'quantities' => ['nullable', 'array'],
             'quantities.*' => ['nullable', 'integer', 'min:0', 'max:10'],
@@ -156,6 +163,12 @@ class PublicBookingController extends Controller
             'accept_privacy.accepted' => 'Para reservar tienes que aceptar el aviso de privacidad.',
             'document_number.required' => 'Ingresa tu RUT o número de pasaporte.',
         ]);
+
+        // El código de saldo a favor se revisa antes de crear nada: si no sirve, el cliente lo corrige.
+        $creditCode = $validated['credit_code'] ?? null;
+        if (filled($creditCode)) {
+            app(\App\Services\Credits\StoreCreditService::class)->usable($creditCode);
+        }
 
         // Un solo envío a la vez por persona y horario: el segundo espera y ve la reserva ya creada.
         $lock = Cache::lock('catalog-booking:'.md5(Phone::toE164($validated['phone']).'|'.$validated['date'].'|'.$validated['time_hour'].':'.$validated['time_minute'].'|'.$validated['duration_minutes']), 20);
@@ -298,12 +311,27 @@ class PublicBookingController extends Controller
                 }
             }
 
+            // Saldo a favor: se traslada lo pagado de la reserva cancelada; por Mercado Pago va solo la diferencia.
+            $creditNote = null;
+            $applyCredit = function () use ($creditCode, $booking, &$creditNote) {
+                if (! filled($creditCode)) {
+                    return;
+                }
+                try {
+                    $use = app(\App\Services\Credits\StoreCreditService::class)->apply($creditCode, $booking, 'web', null);
+                    $creditNote = 'Se usaron $'.number_format($use->amount, 0, ',', '.').' de tu saldo a favor ('.$use->storeCredit->code.').';
+                } catch (\Illuminate\Validation\ValidationException $e) {
+                    $creditNote = 'No pudimos usar tu saldo a favor: '.collect($e->errors())->flatten()->first().' Recepción te ayudará.';
+                }
+            };
+
             if ($soldOut) {
+                $applyCredit();
                 // La reserva ya tiene su habitación bloqueada; informamos para que
                 // recepción pueda agregar el extra disponible manualmente. Los
                 // demás extras que sí tenían stock ya quedaron agregados arriba.
                 return redirect()->route('catalog.booked', $booking->pass_token)
-                    ->with('warning', 'La reserva quedó creada, pero uno de los extras seleccionados se agotó. Recepción podrá ofrecerte otra alternativa.');
+                    ->with('warning', trim('La reserva quedó creada, pero uno de los extras seleccionados se agotó. Recepción podrá ofrecerte otra alternativa. '.$creditNote));
             }
 
             // from_room_category_id sin comprobar acá dejaba aceptar CUALQUIER
@@ -317,6 +345,17 @@ class PublicBookingController extends Controller
                 ->whereIn('id', $validated['accepted_upsells'] ?? [])->first();
             if ($upgrade?->to_room_category_id) {
                 app(BookingAllocationService::class)->upgrade($booking, $upgrade, null);
+            }
+
+            $applyCredit();
+            if (filled($creditCode)) {
+                $booking->refresh();
+                if ($booking->balanceDue() <= 0) {
+                    return redirect()->route('catalog.booked', $booking->pass_token)->with('warning', $creditNote.' Tu reserva quedó pagada y confirmada.');
+                }
+                if ($creditNote && ! app(MercadoPagoClient::class)->enabled()) {
+                    return redirect()->route('catalog.booked', $booking->pass_token)->with('warning', $creditNote);
+                }
             }
 
             // Con pago en línea, el cliente sigue directo a Mercado Pago; si el

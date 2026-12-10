@@ -205,6 +205,13 @@ class Booking extends Model
         return $this->hasMany(Payment::class);
     }
 
+    /** Código de saldo a favor vigente que respalda el dinero de esta reserva cancelada. */
+    public function activeStoreCredit(): ?StoreCredit
+    {
+        return StoreCredit::where('source_booking_id', $this->id)->where('status', 'activo')
+            ->where('balance', '>', 0)->where('expires_at', '>', now())->first();
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(GuestReview::class);

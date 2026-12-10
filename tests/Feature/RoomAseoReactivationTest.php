@@ -69,6 +69,7 @@ class RoomAseoReactivationTest extends TestCase
             '2026_11_10_150000_add_stock_deducted_at_to_booking_addons.php',
             '2026_08_18_120015_create_payment_methods_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_09_15_230000_create_room_furniture_tables.php',
             '2026_09_15_231000_create_room_inspections_table.php',
         ] as $migration) {

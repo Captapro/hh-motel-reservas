@@ -57,6 +57,7 @@ class MachineVoucherTest extends TestCase
             '2026_11_10_150000_add_stock_deducted_at_to_booking_addons.php',
             '2026_08_18_120015_create_payment_methods_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_08_18_120018_create_audit_logs_table.php',
             '2026_08_19_090001_create_products_table.php',
             '2026_08_19_090002_add_product_id_to_booking_addons_table.php',

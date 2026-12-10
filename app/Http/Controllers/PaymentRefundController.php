@@ -33,6 +33,10 @@ class PaymentRefundController extends Controller
         if ($payment->status !== 'aprobado') {
             return back()->withErrors(['booking' => 'Este pago ya no está vigente: no se puede devolver.']);
         }
+        // El cliente tiene ese dinero como código de saldo a favor: devolverlo sería pagarle dos veces.
+        if ($credit = $booking->activeStoreCredit()) {
+            return back()->withErrors(['booking' => 'Este pago respalda el código de saldo a favor '.$credit->code.'. Anula el código antes de devolver el dinero.']);
+        }
 
         $online = (bool) preg_match('/^MP-(\d+)/', (string) $payment->external_id, $mpMatch);
         if ($online) {

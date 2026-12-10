@@ -40,8 +40,11 @@ class BookingReactivateController extends Controller
         // Si ya tenía un pago (ej. transfirió después de vencer), queda confirmada
         // de inmediato y sin hora de retención: no hay link que mandar.
         if (! $booking->expires_at) {
+            $due = $booking->balanceDue();
+
             return redirect()->route('reservations.show', $booking->code)
-                ->with('status', 'Reserva reactivada y confirmada: ya tenía su pago registrado.');
+                ->with('status', 'Reserva reactivada y confirmada: ya tenía su pago registrado.'
+                    .($due > 0 ? ' Con el nuevo horario quedó un saldo de $'.number_format($due, 0, ',', '.').' por cobrar.' : ''));
         }
 
         return redirect()->route('reservations.show', $booking->code)

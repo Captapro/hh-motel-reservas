@@ -33,6 +33,7 @@ class CleanupTest extends TestCase
             '2026_10_26_220000_create_late_arrival_settings_table.php',
             '2026_08_19_180001_add_checkin_checkout_to_bookings_table.php',
             '2026_08_18_120016_create_payments_table.php',
+            '2026_12_10_150000_create_store_credits.php',
             '2026_09_11_100000_create_cash_movements_table.php',
             '2026_08_18_120018_create_audit_logs_table.php',
             '2026_09_22_004138_add_aseo_report_to_rooms_table.php',

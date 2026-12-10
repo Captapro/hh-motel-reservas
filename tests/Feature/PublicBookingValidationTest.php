@@ -283,6 +283,40 @@ class PublicBookingValidationTest extends TestCase
         Http::assertSent(fn (Request $r) => $r->hasHeader('Authorization', 'Bearer APP_USR-token-de-prueba'));
     }
 
+    public function test_a_store_credit_code_pays_part_of_a_web_booking_and_mercado_pago_charges_only_the_difference(): void
+    {
+        foreach (['2026_08_18_120014_create_booking_addons_table.php', '2026_11_10_150000_add_stock_deducted_at_to_booking_addons.php', '2026_08_18_120015_create_payment_methods_table.php', '2026_08_18_120016_create_payments_table.php', '2026_08_18_120017_create_refunds_table.php', '2026_12_10_150000_create_store_credits.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        config(['services.mercadopago.access_token' => 'APP_USR-token-de-prueba']);
+        // Reserva anterior cancelada con $15.000 pagados por transferencia.
+        $old = Booking::create([
+            'code' => 'HH-20260930-00001', 'pass_token' => 'tok-credito-prueba', 'room_id' => $this->room->id, 'customer_id' => Customer::firstOrFail()->id,
+            'starts_at' => Carbon::parse('2026-09-30 14:00'), 'ends_at' => Carbon::parse('2026-09-30 17:00'), 'duration_minutes' => 180, 'guests_count' => 2,
+            'price_original' => 20000, 'price_final' => 20000, 'booking_status' => 'CANCELADA', 'payment_status' => 'PARCIALMENTE_PAGADA',
+        ]);
+        $method = \App\Models\PaymentMethod::create(['code' => 'transferencia', 'name' => 'Transferencia']);
+        \App\Models\Payment::create(['booking_id' => $old->id, 'payment_method_id' => $method->id, 'amount' => 15000, 'status' => 'aprobado', 'external_id' => 'REC-1']);
+        $credit = app(\App\Services\Credits\StoreCreditService::class)->issue($old, null);
+
+        // El formulario lo reconoce en el cuadro del cupón (con o sin "SF-", en minúsculas).
+        $this->get(route('catalog.reserve', ['cupon' => strtolower(substr($credit->code, 3))]))->assertOk()->assertSee('Saldo a favor')->assertSee($credit->code);
+        $this->get(route('catalog.reserve', ['cupon' => 'SF-ZZZZZZ']))->assertOk()->assertSee('no existe o ya no está vigente');
+
+        $this->post('/catalogo/reservar', $this->bookingPayload(['credit_code' => $credit->code]))->assertSessionHasNoErrors();
+        $booking = Booking::where('id', '!=', $old->id)->firstOrFail();
+        $this->assertSame(15000, $booking->paidAmount());
+        $this->assertSame(5000, $booking->balanceDue());
+        $this->assertSame('CONFIRMADA', $booking->booking_status);
+        $this->assertSame(0, $credit->fresh()->balance);
+        $this->assertSame(0, $old->fresh()->paidAmount());
+        $this->assertDatabaseHas('store_credit_uses', ['booking_id' => $booking->id, 'amount' => 15000, 'channel' => 'web']);
+
+        // Ya usado: otra reserva con el mismo código se rechaza antes de crearla.
+        $this->post('/catalogo/reservar', $this->bookingPayload(['credit_code' => $credit->code, 'time_hour' => 18]))->assertSessionHasErrors('saldo_favor');
+        $this->assertSame(2, Booking::count());
+    }
+
     public function test_store_sends_the_customer_to_the_payment_when_mercado_pago_is_on(): void
     {
         config(['services.mercadopago.access_token' => 'APP_USR-token-de-prueba']);
