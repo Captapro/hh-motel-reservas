@@ -596,12 +596,16 @@
                         <label style="font-size:12px;">Motivo<br>
                             <input type="text" name="reason" required maxlength="300" value="{{ old('reason') }}" placeholder="Ej.: descuento estudiante aplicado en recepción, voucher 33 por $16.000" style="width:100%;">
                         </label>
+                        <label style="font-size:12px; display:flex; gap:8px; align-items:flex-start;">
+                            <input type="checkbox" name="leave_balance" value="1" @checked(old('leave_balance')) style="width:auto; margin-top:2px;">
+                            <span>Dejar el saldo pendiente (se cobró de menos). Después se registra con «Registrar pago»: si lo paga el cliente a la salida, con su voucher; si lo repone el anfitrión, en efectivo con su nombre en la nota.</span>
+                        </label>
                         <button type="submit" class="col-btn">Guardar corrección</button>
                     </form>
                     @foreach (['price_final', 'payments', 'reason'] as $field)
                         @error($field)<div class="delay-late" style="font-size:12px; margin-top:6px;">{{ $message }}</div>@enderror
                     @endforeach
-                    <div class="muted" style="font-size:12px; margin-top:6px;">Solo guarda si lo pagado queda igual a lo vendido (precio + consumos). Queda registrado quién lo corrigió y por qué.</div>
+                    <div class="muted" style="font-size:12px; margin-top:6px;">Lo pagado tiene que quedar igual a lo vendido (precio + consumos), salvo que dejes el saldo pendiente. Queda registrado quién lo corrigió y por qué.</div>
                 </details>
             @endif
 

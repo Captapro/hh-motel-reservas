@@ -18,7 +18,8 @@ use Illuminate\Validation\ValidationException;
  * Mercado Pago quedan iguales a la máquina.
  *
  * Reglas: solo estadías FINALIZADAS o con check-in hecho; los pagos en efectivo no se tocan (moverían el efectivo del
- * mes); y solo se guarda si lo pagado queda exactamente igual a lo vendido (sin saldo ni sobrepago).
+ * mes); lo pagado tiene que quedar igual a lo vendido, salvo que se marque dejar el saldo pendiente
+ * (se cobró de menos). Un sobrepago nunca se guarda.
  * Siempre con motivo, y todo queda en la bitácora con el antes y el después.
  */
 class BookingSaleCorrectionController extends Controller
@@ -32,6 +33,7 @@ class BookingSaleCorrectionController extends Controller
             'payments' => ['array'],
             'payments.*' => ['nullable', 'integer', 'min:0'],
             'reason' => ['required', 'string', 'min:5', 'max:300'],
+            'leave_balance' => ['nullable', 'boolean'],
         ], [
             'reason.required' => 'Escribe el motivo de la corrección.',
             'reason.min' => 'Escribe el motivo de la corrección.',
@@ -65,25 +67,33 @@ class BookingSaleCorrectionController extends Controller
 
         $paidAfter = $approved->sum(fn ($p) => $newAmounts[$p->id] ?? (int) $p->amount);
         $soldAfter = $priceFinal + (int) $booking->addonsTotal();
-        if ($paidAfter !== $soldAfter) {
+        // Se cobró de menos (p. ej. se marcó $20.000 en la máquina y eran $27.000): se puede guardar
+        // dejando el saldo pendiente, que después se cobra al cliente o lo repone el anfitrión. Un
+        // sobrepago nunca se guarda.
+        $balance = $soldAfter - $paidAfter;
+        $leaveBalance = $balance > 0 && $request->boolean('leave_balance');
+        if ($paidAfter !== $soldAfter && ! $leaveBalance) {
             $diff = $paidAfter - $soldAfter;
             $fail('payments', 'Así quedaría '.($diff > 0 ? 'un sobrepago' : 'un saldo').' de $'.number_format(abs($diff), 0, ',', '.')
-                .': lo pagado ($'.number_format($paidAfter, 0, ',', '.').') tiene que ser igual a lo vendido ($'.number_format($soldAfter, 0, ',', '.').').');
+                .': lo pagado ($'.number_format($paidAfter, 0, ',', '.').') tiene que ser igual a lo vendido ($'.number_format($soldAfter, 0, ',', '.').')'
+                .($diff < 0 ? '. Si falta cobrarlo, marca «Dejar el saldo pendiente».' : '.'));
         }
 
         $coupon = filled($v['coupon_id'] ?? null) ? Coupon::find($v['coupon_id']) : null;
         $fields = ['price_final', 'discount_amount', 'coupon_id', 'coupon_code_snapshot', 'payment_status'];
         $before = $booking->only($fields) + ['pagos' => $approved->map->only(['id', 'amount', 'voucher_number'])->values()->all()];
 
-        DB::transaction(function () use ($booking, $approved, $newAmounts, $priceOriginal, $priceFinal, $coupon, $v) {
+        DB::transaction(function () use ($booking, $approved, $newAmounts, $priceOriginal, $priceFinal, $coupon, $v, $leaveBalance, $balance) {
             foreach ($newAmounts as $id => $amount) {
                 $approved->get($id)->update(['amount' => $amount]);
             }
             $update = [
                 'discount_amount' => $priceOriginal - $priceFinal,
                 'price_final' => $priceFinal,
-                'payment_status' => 'PAGADA',
             ];
+            if (! $leaveBalance) {
+                $update['payment_status'] = 'PAGADA';
+            }
             if ($coupon) {
                 $update += ['coupon_id' => $coupon->id, 'coupon_code_snapshot' => $coupon->label()];
                 CouponRedemption::firstOrCreate(
@@ -92,13 +102,16 @@ class BookingSaleCorrectionController extends Controller
                 );
             }
             $booking->update($update);
-            $booking->update(['notes' => trim(($booking->notes ? $booking->notes.' ' : '').'Venta corregida: '.$v['reason'])]);
+            $booking->update(['notes' => trim(($booking->notes ? $booking->notes.' ' : '').'Venta corregida: '.$v['reason']
+                .($leaveBalance ? ' (queda saldo pendiente de $'.number_format($balance, 0, ',', '.').')' : ''))]);
         });
 
         $fresh = $booking->fresh('payments');
         AuditLog::record(auth()->id(), 'reserva.corregir_venta', 'Booking', $booking->id, $before,
-            $fresh->only($fields) + ['pagos' => $fresh->payments->where('status', 'aprobado')->map->only(['id', 'amount', 'voucher_number'])->values()->all(), 'motivo' => $v['reason']]);
+            $fresh->only($fields) + ['pagos' => $fresh->payments->where('status', 'aprobado')->map->only(['id', 'amount', 'voucher_number'])->values()->all(), 'motivo' => $v['reason'], 'saldo_pendiente' => $leaveBalance ? $balance : 0]);
 
-        return redirect()->route('reservations.show', $booking->code)->with('status', 'Venta corregida. Lo pagado quedó igual a lo vendido.');
+        return redirect()->route('reservations.show', $booking->code)->with('status', $leaveBalance
+                ? 'Venta corregida. Queda un saldo de $'.number_format($balance, 0, ',', '.').': regístralo con «Registrar pago» cuando se cobre al cliente o lo reponga el anfitrión.'
+                : 'Venta corregida. Lo pagado quedó igual a lo vendido.');
     }
 }

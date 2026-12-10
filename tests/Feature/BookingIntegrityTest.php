@@ -4313,6 +4313,31 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame(1000, (int) $cash->fresh()->amount);
     }
 
+    public function test_admin_can_leave_a_balance_when_less_was_charged(): void
+    {
+        $debito = PaymentMethod::create(['code' => 'debito', 'name' => 'Débito']);
+        $booking = $this->booking(['starts_at' => Carbon::parse('2026-10-05 12:00')]);
+        $booking->update(['price_original' => 27000, 'price_final' => 27000, 'booking_status' => 'CHECK_IN', 'payment_status' => 'PAGADA', 'checked_in_at' => $booking->starts_at]);
+        $card = Payment::create(['booking_id' => $booking->id, 'payment_method_id' => $debito->id, 'amount' => 27000, 'status' => 'aprobado', 'voucher_number' => '124']);
+        $url = route('bookings.sale_correction', $booking->code);
+        $fix = ['price_final' => 27000, 'payments' => [$card->id => 20000], 'reason' => 'Se marcó 20.000 en la máquina'];
+
+        // Sin marcar, no guarda y explica cómo dejar el saldo.
+        $this->post($url, $fix)->assertSessionHasErrors('payments');
+        $this->assertSame(27000, (int) $card->fresh()->amount);
+
+        // Un sobrepago nunca se guarda, aunque se marque.
+        $this->post($url, ['payments' => [$card->id => 30000], 'leave_balance' => 1] + $fix)->assertSessionHasErrors('payments');
+
+        $this->post($url, $fix + ['leave_balance' => 1])->assertRedirect(route('reservations.show', $booking->code))
+            ->assertSessionHas('status', fn ($m) => str_contains($m, 'saldo de $7.000'));
+        $booking->refresh();
+        $this->assertSame(20000, (int) $card->fresh()->amount);
+        $this->assertSame(7000, $booking->balanceDue());
+        $this->assertStringContainsString('saldo pendiente de $7.000', $booking->notes);
+        $this->assertSame(7000, AuditLog::where('action', 'reserva.corregir_venta')->first()->new_value['saldo_pendiente'] ?? null);
+    }
+
     public function test_a_partial_refund_from_the_machine_counts_only_what_stayed_charged(): void
     {
         config(['services.mercadopago.access_token' => 'tok']);
