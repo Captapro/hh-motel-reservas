@@ -36,6 +36,26 @@ class AccessSections
         'marketing' => ['clientes' => true, 'analytics' => true, 'opiniones' => true],
     ];
 
+    /**
+     * Dentro de Operaciones, lo único que ve el anfitrión: Mucamas en turno, Mantención y
+     * la Ronda de turno (la hace él al recibir el turno). El resto (aseo del día, cierre,
+     * registro, por Playroom, por mucama, rendimiento) es de administración.
+     */
+    public const RECEPTION_OPERATIONS = ['mucamas.activity*', 'rooms.inspections.*', 'shift_round.*'];
+
+    /** Adónde entra el anfitrión cuando toca Operaciones. */
+    public const RECEPTION_OPERATIONS_HOME = 'mucamas.activity';
+
+    /** ¿Esta ruta de Operaciones está vedada para este perfil? */
+    public static function operationsRestricted(?string $role, ?string $routeName): bool
+    {
+        if ($role !== 'recepcion' || ! $routeName || self::forRoute($routeName) !== 'operaciones') {
+            return false;
+        }
+
+        return ! Str::is(self::RECEPTION_OPERATIONS, $routeName);
+    }
+
     private static ?array $matrix = null;
 
     public static function forRoute(?string $routeName): ?string

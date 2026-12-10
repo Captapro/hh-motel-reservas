@@ -119,7 +119,11 @@
         @if ($u?->canAccess('ventas'))<a href="{{ route('sales.monthly') }}" class="{{ request()->routeIs('sales.*') ? 'hh-active' : '' }}">Ventas</a>@endif
         @if ($u?->canAccess('caja'))<a href="{{ route('cash.show') }}" class="{{ request()->routeIs('cash.show') ? 'hh-active' : '' }}">Caja</a>@endif
         @if ($u?->canAccess('operaciones'))
-            <a href="{{ route('aseo.daily') }}" class="{{ request()->routeIs('aseo.daily') ? 'hh-active' : '' }}">Aseo del día</a>
+            @if ($u->role === 'recepcion')
+                <a href="{{ route('mucamas.activity') }}" class="{{ request()->routeIs('mucamas.activity*') ? 'hh-active' : '' }}">Mucamas</a>
+            @else
+                <a href="{{ route('aseo.daily') }}" class="{{ request()->routeIs('aseo.daily') ? 'hh-active' : '' }}">Aseo del día</a>
+            @endif
             <a href="{{ route('rooms.inspections.panel') }}" class="{{ request()->routeIs('rooms.inspections.*') ? 'hh-active' : '' }}">Mantención</a>
         @endif
         @if ($u?->isAdministrador())

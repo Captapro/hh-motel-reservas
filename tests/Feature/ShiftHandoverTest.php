@@ -176,6 +176,22 @@ class ShiftHandoverTest extends TestCase
         $this->assertTrue(\App\Services\Booking\ShiftAutoCloser::isDelivering($log));
     }
 
+    public function test_in_operations_the_host_only_sees_mucamas_round_and_maintenance(): void
+    {
+        $this->login();
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10], 'cash' => 0]);
+
+        // Entrar a Operaciones lo lleva a Mucamas en turno; el resto de Operaciones queda cerrado.
+        $this->get(route('aseo.daily'))->assertRedirect(route('mucamas.activity'));
+        foreach (['aseo.closing', 'aseo.control.log', 'aseo.control.rooms', 'aseo.control.staff', 'aseo.performance', 'aseo.week'] as $name) {
+            $this->get(route($name))->assertForbidden();
+        }
+        $this->assertFalse(\App\Support\AccessSections::operationsRestricted('recepcion', 'mucamas.activity'));
+        $this->assertFalse(\App\Support\AccessSections::operationsRestricted('recepcion', 'rooms.inspections.panel'));
+        $this->assertFalse(\App\Support\AccessSections::operationsRestricted('recepcion', 'shift_round.index'));
+        $this->assertFalse(\App\Support\AccessSections::operationsRestricted('administrador', 'aseo.closing'));
+    }
+
     public function test_a_new_login_after_the_close_starts_a_new_shift(): void
     {
         $this->host->shiftLogs()->create(['started_at' => now()->subHours(9), 'ended_at' => now()->subHour()]);

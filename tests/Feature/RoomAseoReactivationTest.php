@@ -424,7 +424,8 @@ class RoomAseoReactivationTest extends TestCase
             RoomCleaning::create(['room_id' => $this->room->id, 'staff_id' => $ana->id, 'started_at' => now()->subMinutes($m + 5), 'finished_at' => now()->subMinutes(5)]);
         }
 
-        $this->actingAs(User::factory()->create(['role' => 'recepcion']))
+        // Rendimiento es de administración (el anfitrión solo ve Mucamas en turno, Ronda y Mantención).
+        $this->actingAs(User::factory()->create(['role' => 'administrador']))
             ->get(route('aseo.performance', ['periodo' => 'hoy']))
             ->assertOk()->assertSee('Rendimiento de aseo')->assertSee('Por categoría')
             ->assertSee('Ana Mucama')->assertSee('30 min');

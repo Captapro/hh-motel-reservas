@@ -17,6 +17,16 @@
         ['aseo.control.staff', 'aseo.control.staff*', 'Por mucama'],
         ['aseo.performance', 'aseo.performance', 'Rendimiento'],
     ];
+    // El anfitrión solo ve Mucamas en turno, Ronda de turno y Mantención.
+    $limited = auth()->user()?->role === 'recepcion';
+    if ($limited) {
+        $tabs = [
+            ['mucamas.activity', 'mucamas.activity*', 'Mucamas en turno'],
+            ['shift_round.index', 'shift_round.*', 'Ronda de turno'],
+            ['rooms.inspections.panel', 'rooms.inspections.*', 'Mantención'],
+        ];
+        $inAseo = false;
+    }
 @endphp
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 {{ $inAseo ? '10px' : '16px' }};">
     @foreach ($tabs as [$destination, $pattern, $label])
