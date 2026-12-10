@@ -2380,6 +2380,82 @@ class BookingIntegrityTest extends TestCase
         $this->get(route('aseo.performance'))->assertOk()->assertSee('Por Playroom');
     }
 
+    public function test_a_maintenance_failure_can_be_marked_fixed_by_reception_or_a_mucama_and_stops_alerting(): void
+    {
+        foreach (['2026_09_22_010022_add_pin_to_staff_table.php', '2026_09_22_010843_add_last_qr_scan_to_staff_table.php', '2026_09_22_012410_create_staff_shift_logs_table.php',
+            '2026_09_25_231158_add_user_id_to_staff_shift_logs_table.php', '2026_09_15_231000_create_room_inspections_table.php', '2026_09_15_234000_add_round_details_to_room_inspections.php',
+            '2026_12_10_170000_add_resolution_to_room_inspections.php', '2026_09_15_230000_create_room_furniture_tables.php', '2026_09_15_232000_add_icon_to_furniture_items.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $admin = User::factory()->create(['role' => 'administrador', 'name' => 'Recepción Uno']);
+        $this->actingAs($admin);
+        $other = Room::create(['name' => 'GO 102', 'room_category_id' => $this->room->room_category_id, 'operational_status' => 'activa', 'buffer_minutes' => 30]);
+        $old = \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Turno', 'checklist' => ['luces' => 'falla'], 'needs_maintenance' => true, 'defects' => 'Vieja']);
+        $this->travel(1)->minutes();
+        $failure = \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Turno noche', 'checklist' => ['luces' => 'falla'], 'needs_maintenance' => true, 'defects' => 'Luz quemada']);
+        $second = \App\Models\RoomInspection::create(['room_id' => $other->id, 'inspected_by' => 'Turno noche', 'checklist' => ['toallas' => 'falla'], 'needs_maintenance' => true, 'defects' => 'Faltan toallas']);
+
+        $panel = $this->get(route('rooms.inspections.panel'))->assertOk()->assertSee('Luz quemada')->assertSee('Marcar como corregido');
+        $this->assertCount(2, $panel->viewData('needsMaintenance'));
+        $this->assertSame(['Luces'], $failure->failedItems()->all());
+
+        // Una inspección vieja (ya reemplazada) no se puede marcar.
+        $this->post(route('rooms.inspections.resolve', $old), ['resolved_note' => 'x'])->assertSessionHasErrors('resolved_note');
+        $this->assertNull($old->fresh()->resolved_at);
+
+        // Recepción la marca corregida: sale de las alertas, queda en «corregidas» y en el historial.
+        $this->post(route('rooms.inspections.resolve', $failure), ['resolved_note' => 'Se cambió la ampolleta'])->assertSessionHas('status');
+        $failure->refresh();
+        $this->assertSame('Recepción Uno', $failure->resolved_by);
+        $this->assertTrue($failure->needs_maintenance);
+        $this->assertFalse($failure->hasPendingFailure());
+        $this->assertTrue(AuditLog::where('action', 'habitacion.mantencion_corregida')->where('entity_id', $this->room->id)->exists());
+        $panel = $this->get(route('rooms.inspections.panel'))->assertOk()->assertSee('Se cambió la ampolleta');
+        $this->assertCount(1, $panel->viewData('needsMaintenance'));
+        $this->post(route('rooms.inspections.resolve', $failure))->assertSessionHasErrors('resolved_note');
+
+        // La mucama la ve en su panel y la marca corregida con su nombre.
+        $ana = \App\Models\Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        auth()->logout();
+        $this->withSession(['mucama_staff_id' => $ana->id]);
+        $this->post(route('mucamas.maintenance.resolve', $second), ['resolved_note' => 'Repuse las toallas'])->assertRedirect(route('rooms.qr.mucama_panel'));
+        $second->refresh();
+        $this->assertSame('Ana', $second->resolved_by);
+        $this->assertSame($ana->id, $second->resolved_staff_id);
+        $this->assertSame('Repuse las toallas', $second->resolved_note);
+    }
+
+    public function test_daily_aseo_adds_the_cleanings_left_undone_from_previous_days(): void
+    {
+        $admin = User::factory()->create(['role' => 'administrador']);
+        $this->actingAs($admin);
+        $other = Room::create(['name' => 'GO 102', 'room_category_id' => $this->room->room_category_id, 'operational_status' => 'activa', 'buffer_minutes' => 30]);
+        $third = Room::create(['name' => 'GO 103', 'room_category_id' => $this->room->room_category_id, 'operational_status' => 'activa', 'buffer_minutes' => 30]);
+        $hour = 8;
+        $checkout = function (Room $room, string $at) use (&$hour) {
+            $hour += 3;
+            $b = $this->booking(['room' => $room, 'starts_at' => Carbon::parse('2026-11-02 '.$hour.':00')]);
+            $b->forceFill(['checked_in_at' => Carbon::parse($at)->subHour(), 'checked_out_at' => Carbon::parse($at, 'America/Santiago'), 'booking_status' => 'FINALIZADA'])->save();
+
+            return $b;
+        };
+        $ready = fn (Room $room, string $at) => AuditLog::create(['user_id' => $admin->id, 'action' => 'habitacion.aseo_listo', 'entity_type' => 'Room', 'entity_id' => $room->id, 'new_value' => [], 'created_at' => Carbon::parse($at, 'America/Santiago')]);
+
+        // Ayer: 101 quedó sin hacer, 102 se hizo ayer, 103 se hizo hoy en la mañana.
+        $stillDirty = $checkout($this->room, '2026-12-09 23:30');
+        $checkout($other, '2026-12-09 22:00'); $ready($other, '2026-12-09 22:40');
+        $doneToday = $checkout($third, '2026-12-09 23:50'); $ready($third, '2026-12-10 00:30');
+        // Hoy: una salida nueva en 102, todavía pendiente.
+        $today = $checkout($other, '2026-12-10 09:00');
+        $this->travelTo(Carbon::parse('2026-12-10 10:00', 'America/Santiago'));
+
+        $page = $this->get(route('aseo.daily', '2026-12-10'))->assertOk()->assertSee('Día anterior');
+        $this->assertSame([$today->id], $page->viewData('todayRows')->pluck('booking.id')->all());
+        $this->assertEqualsCanonicalizing([$stillDirty->id, $doneToday->id], $page->viewData('carried')->pluck('booking.id')->all());
+        $this->assertSame(2, $page->viewData('rows')->where('pending', true)->count());
+        $this->assertSame(1, $page->viewData('rows')->where('pending', false)->count());
+    }
+
     public function test_reactivation_is_refused_when_the_slot_was_taken_or_the_time_already_passed(): void
     {
         Cache::flush();
@@ -3593,6 +3669,43 @@ class BookingIntegrityTest extends TestCase
         // El 3/11 cerró a las 03:00 del 4/11 y ya pasaron más de 30 minutos: no hay foto en vivo.
         $this->assertSame(0, $closing->takeDueSnapshot());
         $this->assertSame(['2026-11-03', '2026-11-02'], $page->viewData('history')->map(fn ($h) => $h['date']->toDateString())->all());
+    }
+
+    public function test_closing_shows_how_many_rooms_were_ready_at_opening_and_which_ones_hold_it_up(): void
+    {
+        // El martes abre a las 10:30.
+        RateRule::first()->windows()->create(['weekday' => 2, 'start_time' => '10:30:00', 'end_time' => '23:00:00', 'wraps_midnight' => false]);
+        $late = Room::create(['name' => 'GO 102', 'room_category_id' => $this->room->room_category_id, 'operational_status' => 'activa', 'buffer_minutes' => 30]);
+        $early = Room::create(['name' => 'GO 103', 'room_category_id' => $this->room->room_category_id, 'operational_status' => 'activa', 'buffer_minutes' => 30]);
+        $closing = app(RoomClosingLog::class);
+
+        $this->travelTo(Carbon::parse('2026-11-02 20:00'));
+        foreach ([$late, $early] as $room) {
+            $room->update(['operational_status' => 'aseo']);
+            AuditLog::record(auth()->id(), 'habitacion.enviar_aseo', 'Room', $room->id, ['operational_status' => 'activa'], ['operational_status' => 'aseo']);
+        }
+        $this->travelTo(Carbon::parse('2026-11-03 03:05'));
+        $closing->takeDueSnapshot();
+        // 103 queda lista a las 09:40 (antes de abrir); 102 a las 11:15 (45 min tarde).
+        $this->travelTo(Carbon::parse('2026-11-03 09:40'));
+        $early->update(['operational_status' => 'activa']);
+        AuditLog::record(auth()->id(), 'habitacion.aseo_listo', 'Room', $early->id, ['operational_status' => 'aseo'], ['operational_status' => 'activa']);
+        $this->travelTo(Carbon::parse('2026-11-03 11:15'));
+        $late->update(['operational_status' => 'activa']);
+        AuditLog::record(auth()->id(), 'habitacion.aseo_listo', 'Room', $late->id, ['operational_status' => 'aseo'], ['operational_status' => 'activa']);
+
+        $this->travelTo(Carbon::parse('2026-11-04 09:00'));
+        $page = $this->get(route('aseo.closing', '2026-11-02'))->assertOk()->assertSee('Abrimos con')->assertSee('Dónde se traba la apertura');
+        $report = $page->viewData('report');
+        $this->assertSame('10:30', $report['motel_opens_at']->format('H:i'));
+        $this->assertSame(2, $report['summary']['ready_at_opening']);
+        $this->assertSame(1, $report['summary']['dirty_at_opening']);
+        $this->assertSame(['GO 102'], $report['summary']['dirty_names']);
+
+        $conflicts = $page->viewData('conflicts');
+        $this->assertSame(1, $conflicts['rooms']->count());
+        $this->assertSame(['GO 102', 1, 45], [$conflicts['rooms'][0]['room']->name, $conflicts['rooms'][0]['times'], $conflicts['rooms'][0]['avg_delay']]);
+        $this->assertSame('GO', $conflicts['categories'][0]['name']);
     }
 
     public function test_weekday_average_divides_by_every_such_day_of_the_month_and_compares_with_previous_months(): void

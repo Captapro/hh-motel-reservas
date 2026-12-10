@@ -56,6 +56,9 @@
         .mod .empty { margin:0; padding:4px 4px; }
         .note { background:#fff7ef; border:1px solid #ffd2ad; border-left:5px solid #ff7918; border-radius:10px; padding:10px 12px; margin-bottom:9px; color:#1f2937; }
         .note .meta { color:#7c4a1e; font-weight:600; }
+        .card.fail { border-left:5px solid #dc2626; }
+        details.fix { margin:8px 0 0; padding:8px 10px; background:#ecfdf5; border-color:#86efac; }
+        details.fix summary { color:#047857; }
         #novedad { margin:10px 0 0; background:#f3f4f6; border-color:#d1d5db; }
         #novedad[open] { background:#e5e7eb; border-color:#9ca3af; }
     </style>
@@ -178,6 +181,33 @@
         @if ($current)<p class="meta">Termina el aseo en curso para empezar otro.</p>@endif
             </div>
         </section>
+
+        @if ($maintenance->isNotEmpty())
+        <section class="mod mod-red">
+            <div class="mod-h"><span>Fallas por corregir</span><b>{{ $maintenance->count() }}</b></div>
+            <div class="mod-b">
+            @foreach ($maintenance as $room)
+                @php $insp = $room->latestInspection->setRelation('room', $room); $failed = $insp->failedItems(); @endphp
+                <div class="card fail">
+                    <div class="name">{{ $room->name }}</div>
+                    @if ($failed->isNotEmpty())<div class="meta"><b>Falla:</b> {{ $failed->implode(', ') }}</div>@endif
+                    @if ($insp->defects)<div class="meta">{{ $insp->defects }}</div>@endif
+                    @if ($insp->notes)<div class="meta">{{ $insp->notes }}</div>@endif
+                    <div class="meta" style="color:#6b7280;">Ronda {{ $insp->created_at->timezone('America/Santiago')->format('d/m H:i') }} · {{ $insp->inspected_by }}</div>
+                    <details class="fix">
+                        <summary>✓ Ya está corregido</summary>
+                        <form method="POST" action="{{ route('mucamas.maintenance.resolve', $insp) }}">
+                            @csrf
+                            <label for="fix-{{ $insp->id }}">Qué se hizo (opcional)</label>
+                            <textarea name="resolved_note" id="fix-{{ $insp->id }}" maxlength="500" placeholder="Ej: repuse las toallas"></textarea>
+                            <button class="go full" type="submit" style="margin-top:8px;">Marcar como corregido</button>
+                        </form>
+                    </details>
+                </div>
+            @endforeach
+            </div>
+        </section>
+        @endif
 
         <section class="mod mod-dark">
             <div class="mod-h"><span>Novedades de hoy</span><b>{{ $todayNotes->count() }}</b></div>

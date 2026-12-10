@@ -24,6 +24,13 @@
         .room-card .meta { font-size:12px; color:#aaa; }
         .room-card .meta.warn { color:#e88a9a; }
         .empty { color:#666; font-size:13.5px; padding: 8px 0 4px; }
+        .room-card.done { border-color:#bbf7d0 !important; }
+        .banner-ok { background:#ecfdf5; border:1px solid #86efac; color:#065f46; padding:10px 14px; border-radius:9px; margin:0 0 14px; font-size:13.5px; font-weight:600; }
+        .banner-err { background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; padding:10px 14px; border-radius:9px; margin:0 0 14px; font-size:13.5px; font-weight:600; }
+        details.fix { margin-top:10px; }
+        details.fix summary { cursor:pointer; font-size:12.5px; font-weight:700; color:#047857; }
+        details.fix textarea { width:100%; min-height:56px; margin:8px 0 6px; border-radius:7px; padding:7px 9px; font:13px -apple-system,'Segoe UI',sans-serif; }
+        details.fix button { background:#059669; color:#fff; border:0; border-radius:7px; padding:8px 13px; font-weight:700; cursor:pointer; }
     </style>
 </head>
 <body>
@@ -31,7 +38,9 @@
     <div class="page-inner">
     @include('partials.aseo-tabs')
     <h1>Mantención</h1>
-    <p class="sub">Solo los Playrooms que tienen una falla pendiente. Toca uno para ver o actualizar la inspección. Las rondas de turno registran las fallas nuevas.</p>
+    <p class="sub">Solo los Playrooms que tienen una falla pendiente. Cuando se arregle, márcala como corregida (las mucamas también pueden desde su panel). Toca el nombre para hacer una inspección nueva.</p>
+    @if (session('status'))<div class="banner-ok">{{ session('status') }}</div>@endif
+    @if ($errors->any())<div class="banner-err">{{ $errors->first() }}</div>@endif
 
     <div class="sec-label warn">Playrooms que necesitan mantención <span class="count">{{ $needsMaintenance->count() }}</span></div>
     @if (auth()->user()?->isSoporte() && $needsMaintenance->contains(fn ($e) => blank($e['inspection']->notes) && blank($e['inspection']->defects) && empty($e['inspection']->photos)))
@@ -45,18 +54,14 @@
     @else
         <div class="grid">
             @foreach ($needsMaintenance as $entry)
-                <a class="room-card warn" href="{{ route('rooms.inspections.create', $entry['room']) }}">
-                    <b>{{ $entry['room']->name }}</b>
+                <div class="room-card warn">
+                    <a href="{{ route('rooms.inspections.create', $entry['room']) }}" style="color:inherit;text-decoration:none;"><b>{{ $entry['room']->name }}</b></a>
                     <div class="cat">{{ $entry['room']->category->name }}</div>
                     <div class="meta warn">
                         {{ $entry['inspection']->created_at->timezone('America/Santiago')->format('d/m H:i') }}
                         @if ($entry['inspection']->inspected_by) · {{ $entry['inspection']->inspected_by }} @endif
                     </div>
-                    @php
-                        $ck = (array) $entry['inspection']->checklist;
-                        $failed = collect(\App\Models\RoomInspection::ITEMS)->filter(fn ($l, $k) => ($ck[$k] ?? 'ok') === 'falla')->values()
-                            ->merge($entry['room']->furniture->filter(fn ($f) => (($ck['furniture'] ?? [])[$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name));
-                    @endphp
+                    @php $failed = $entry['inspection']->setRelation('room', $entry['room'])->failedItems(); @endphp
                     @if ($failed->isNotEmpty())
                         <div class="meta warn" style="margin-top:4px;">Falla: {{ $failed->implode(', ') }}</div>
                     @endif
@@ -73,7 +78,29 @@
                             @endforeach
                         </div>
                     @endif
-                </a>
+                    <details class="fix">
+                        <summary>✓ Marcar como corregido</summary>
+                        <form method="POST" action="{{ route('rooms.inspections.resolve', $entry['inspection']) }}">
+                            @csrf
+                            <textarea name="resolved_note" maxlength="500" placeholder="Qué se hizo (opcional). Ej: se cambió la ampolleta"></textarea>
+                            <button type="submit">Confirmar corregido</button>
+                        </form>
+                    </details>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
+    @if ($recentlyResolved->isNotEmpty())
+        <div class="sec-label">Corregidas en los últimos 7 días <span class="count">{{ $recentlyResolved->count() }}</span></div>
+        <div class="grid">
+            @foreach ($recentlyResolved as $done)
+                <div class="room-card done">
+                    <b>{{ $done->room->name }}</b>
+                    <div class="meta">Corregida {{ $done->resolved_at->timezone('America/Santiago')->format('d/m H:i') }} · {{ $done->resolved_by }}</div>
+                    @if ($done->resolved_note)<div class="meta" style="margin-top:4px;">{{ $done->resolved_note }}</div>@endif
+                    <div class="meta" style="margin-top:4px;color:#6b7280;">Falla de la ronda del {{ $done->created_at->timezone('America/Santiago')->format('d/m H:i') }}{{ $done->defects ? ': '.\Illuminate\Support\Str::limit($done->defects, 80) : '' }}</div>
+                </div>
             @endforeach
         </div>
     @endif

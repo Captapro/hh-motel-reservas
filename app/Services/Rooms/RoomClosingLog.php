@@ -107,16 +107,19 @@ class RoomClosingLog
         $states = $this->statesAt($cut, $rooms, $date);
         $statusLogs = $this->statusLogs($cut, $nextCut);
         $users = $this->userNames($statusLogs);
+        $opensAt = $this->motelOpening($cut);
 
-        $rows = $rooms->map(function (Room $room) use ($states, $statusLogs, $users) {
+        $rows = $rooms->map(function (Room $room) use ($states, $statusLogs, $users, $opensAt) {
             $state = $states[$room->id];
             $opening = $this->firstOpening($statusLogs->where('entity_id', (string) $room->id));
+            $openedAt = $opening?->created_at->copy()->timezone(self::TZ);
 
             return [
                 'room' => $room,
                 'state' => $state,
                 'ready' => $state['status'] === 'activa' && ! $state['occupied'],
-                'opened_at' => $opening?->created_at->copy()->timezone(self::TZ),
+                'opened_at' => $openedAt,
+                'dirty_at_opening' => $this->dirtyAtOpening($state, $openedAt, $opensAt),
                 'opened_by' => $opening ? ($users[$opening->user_id] ?? null) : null,
                 'cleaned_by' => $opening?->new_value['cleaned_by'] ?? null,
                 'on_check_in' => (bool) ($opening?->new_value['al_ingresar'] ?? false),
@@ -131,10 +134,10 @@ class RoomClosingLog
         return [
             'date' => $date,
             'cut' => $cut,
-            'motel_opens_at' => $this->motelOpening($cut),
+            'motel_opens_at' => $opensAt,
             'source' => $states->first()['source'] ?? null,
             'rows' => $rows,
-            'summary' => $this->summarize($rows),
+            'summary' => $this->summarize($rows, $opensAt),
             'toggles' => $toggles->map(fn (AuditLog $log) => [
                 'at' => $log->created_at->copy()->timezone(self::TZ),
                 'label' => $log->new_value['label'] ?? '—',
@@ -165,18 +168,119 @@ class RoomClosingLog
         for ($d = $until->copy(); $d->gte($from); $d->subDay()) {
             $cut = self::cutFor($d);
             $nextCut = self::cutFor($d->copy()->addDay());
-            $states = $this->statesAt($cut, $rooms, $d);
-            $dayLogs = $logs->filter(fn (AuditLog $l) => $l->created_at->gte($cut) && $l->created_at->lt($nextCut));
-            $rows = $rooms->map(fn (Room $room) => [
-                'state' => $states[$room->id],
-                'ready' => $states[$room->id]['status'] === 'activa' && ! $states[$room->id]['occupied'],
-                'opened_at' => $this->firstOpening($dayLogs->where('entity_id', (string) $room->id))?->created_at->copy()->timezone(self::TZ),
-            ]);
+            $opensAt = $this->motelOpening($cut);
+            $rows = $this->dayRows($d, $rooms, $logs, $opensAt);
 
-            $out->push(['date' => $d->copy(), 'motel_opens_at' => $this->motelOpening($cut), 'source' => $states->first()['source'] ?? null] + $this->summarize($rows));
+            $out->push(['date' => $d->copy(), 'motel_opens_at' => $opensAt, 'source' => $rows->first()['state']['source'] ?? null] + $this->summarize($rows, $opensAt));
         }
 
         return $out;
+    }
+
+    /**
+     * Dónde se traba la apertura: en los últimos $days días, cuántas veces cada Playroom (y cada
+     * categoría) seguía sucio cuando abrió el motel, y cuánto tardó en quedar listo después.
+     *
+     * @return array{days: int, rooms: Collection<int, array<string, mixed>>, categories: Collection<int, array<string, mixed>>}
+     */
+    public function openingConflicts(Carbon $until, int $days = 30): array
+    {
+        $until = $until->copy()->timezone(self::TZ)->startOfDay();
+        $first = $this->firstTrackedDate();
+        $empty = ['days' => 0, 'rooms' => collect(), 'categories' => collect()];
+        if (! $first) {
+            return $empty;
+        }
+
+        $rooms = Room::with('category')->get();
+        $from = $until->copy()->subDays($days - 1)->max($first);
+        $logs = $this->statusLogs(self::cutFor($from), self::cutFor($until->copy()->addDay()));
+        $counted = 0;
+        $byRoom = [];
+        for ($d = $until->copy(); $d->gte($from); $d->subDay()) {
+            $opensAt = $this->motelOpening(self::cutFor($d));
+            if (! $opensAt) {
+                continue; // tarifa corrida: no hubo apertura
+            }
+            $counted++;
+            foreach ($this->dayRows($d, $rooms, $logs, $opensAt) as $row) {
+                if (! $row['dirty_at_opening']) {
+                    continue;
+                }
+                $id = $row['room']->id;
+                $byRoom[$id] ??= ['room' => $row['room'], 'times' => 0, 'delays' => [], 'never' => 0, 'last' => null];
+                $byRoom[$id]['times']++;
+                $byRoom[$id]['last'] ??= $d->copy();
+                if ($row['opened_at']) {
+                    $byRoom[$id]['delays'][] = (int) $opensAt->diffInMinutes($row['opened_at']);
+                } else {
+                    $byRoom[$id]['never']++;
+                }
+            }
+        }
+        if ($counted === 0) {
+            return $empty;
+        }
+
+        $roomStats = collect($byRoom)->map(fn (array $r) => [
+            'room' => $r['room'],
+            'times' => $r['times'],
+            'share' => round($r['times'] * 100 / $counted),
+            'avg_delay' => $r['delays'] ? (int) round(array_sum($r['delays']) / count($r['delays'])) : null,
+            'max_delay' => $r['delays'] ? max($r['delays']) : null,
+            'never' => $r['never'],
+            'last' => $r['last'],
+        ])->sortByDesc(fn (array $r) => [$r['times'], $r['avg_delay'] ?? 0])->values();
+
+        $categories = $roomStats->groupBy(fn (array $r) => $r['room']->category?->name ?? '—')->map(function (Collection $group, string $name) use ($rooms, $counted) {
+            $delays = $group->pluck('avg_delay')->filter();
+
+            return [
+                'name' => $name,
+                'times' => $group->sum('times'),
+                'rooms' => $group->count(),
+                'of_rooms' => $rooms->filter(fn (Room $r) => ($r->category?->name ?? '—') === $name)->count(),
+                'per_day' => round($group->sum('times') / $counted, 1),
+                'avg_delay' => $delays->isEmpty() ? null : (int) round($delays->avg()),
+            ];
+        })->sortByDesc('times')->values();
+
+        return ['days' => $counted, 'rooms' => $roomStats, 'categories' => $categories];
+    }
+
+    /** Filas de un día (para el historial y el análisis de apertura) a partir de los registros ya cargados. */
+    private function dayRows(Carbon $d, Collection $rooms, Collection $logs, ?Carbon $opensAt): Collection
+    {
+        $cut = self::cutFor($d);
+        $nextCut = self::cutFor($d->copy()->addDay());
+        $states = $this->statesAt($cut, $rooms, $d);
+        $dayLogs = $logs->filter(fn (AuditLog $l) => $l->created_at->gte($cut) && $l->created_at->lt($nextCut));
+
+        return $rooms->map(function (Room $room) use ($states, $dayLogs, $opensAt) {
+            $state = $states[$room->id];
+            $openedAt = $this->firstOpening($dayLogs->where('entity_id', (string) $room->id))?->created_at->copy()->timezone(self::TZ);
+
+            return [
+                'room' => $room,
+                'state' => $state,
+                'ready' => $state['status'] === 'activa' && ! $state['occupied'],
+                'opened_at' => $openedAt,
+                'dirty_at_opening' => $this->dirtyAtOpening($state, $openedAt, $opensAt),
+            ];
+        });
+    }
+
+    /**
+     * Quedó en aseo al cierre (libre y ofreciéndose) y a la hora de apertura todavía no estaba
+     * lista: el motel abrió sin ese Playroom. Sin apertura (tarifa corrida) no aplica.
+     */
+    private function dirtyAtOpening(array $state, ?Carbon $openedAt, ?Carbon $opensAt): bool
+    {
+        if (! $opensAt || $state['status'] !== 'aseo' || $state['occupied'] || $state['offered'] === false) {
+            return false;
+        }
+
+        return ! $openedAt || $openedAt->gt($opensAt);
     }
 
     /** Primer día con registro de cambios de estado (antes no se puede reconstruir). */
@@ -240,8 +344,14 @@ class RoomClosingLog
             && ($l->old_value['operational_status'] ?? null) !== 'activa');
     }
 
-    private function summarize(Collection $rows): array
+    private function summarize(Collection $rows, ?Carbon $opensAt = null): array
     {
+        $dirty = $rows->where('dirty_at_opening', true);
+        // Listas a la apertura: las que ya estaban listas al cierre más las que se habilitaron antes de abrir.
+        $readyAtOpening = $opensAt ? $rows->filter(fn ($r) => ! $r['state']['occupied'] && $r['state']['offered'] !== false && (
+            $r['ready'] || ($r['opened_at'] && $r['opened_at']->lte($opensAt))
+        ))->count() : null;
+
         $opened = $rows->pluck('opened_at')->filter()->sort()->values();
         $notReady = $rows->reject(fn ($r) => $r['ready'] || $r['state']['occupied']);
 
@@ -255,6 +365,9 @@ class RoomClosingLog
             'opened' => $opened->count(),
             'first_opened' => $opened->first(),
             'last_opened' => $opened->last(),
+            'ready_at_opening' => $readyAtOpening,
+            'dirty_at_opening' => $dirty->count(),
+            'dirty_names' => $dirty->map(fn ($r) => $r['room']?->name)->filter()->sort(SORT_NATURAL)->values()->all(),
         ];
     }
 

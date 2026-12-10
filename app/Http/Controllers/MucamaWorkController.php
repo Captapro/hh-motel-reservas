@@ -142,6 +142,19 @@ class MucamaWorkController extends Controller
         return redirect()->route('rooms.qr.mucama_panel')->with('status', 'Novedad registrada. Recepción la verá.');
     }
 
+    /** La mucama da por corregida una falla de mantención que le aparece en su panel. */
+    public function resolveMaintenance(Request $request, \App\Models\RoomInspection $inspection): RedirectResponse
+    {
+        $data = $request->validate(['resolved_note' => ['nullable', 'string', 'max:500']]);
+        $mucama = $this->mucama($request);
+        $name = $inspection->room->name;
+        if (! $inspection->resolve($mucama->name, $data['resolved_note'] ?? null, null, $mucama->id)) {
+            return redirect()->route('rooms.qr.mucama_panel')->withErrors(['pin' => 'Esa falla de '.$name.' ya estaba corregida.']);
+        }
+
+        return redirect()->route('rooms.qr.mucama_panel')->with('status', $name.': falla marcada como corregida. Gracias.');
+    }
+
     private function mucama(Request $request): Staff
     {
         return $request->attributes->get('mucama');

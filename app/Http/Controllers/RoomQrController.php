@@ -231,6 +231,8 @@ class RoomQrController extends Controller
             'outOfService' => $groups['out'],
             'upcoming' => $upcoming,
             'mucama' => $mucama,
+            'maintenance' => Room::with(['latestInspection', 'furniture'])->orderBy('name')->get()
+                ->filter(fn (Room $r) => $r->latestInspection?->hasPendingFailure())->values(),
         ]);
     }
 }

@@ -101,6 +101,8 @@ class AseoReportService
                 'cleaned_by' => $readyLog?->new_value['cleaned_by'] ?? null,
                 // Quién de recepción lo dio por listo (usuario del sistema).
                 'ready_by_user_id' => $readyLog?->user_id,
+                // Próxima salida del mismo Playroom dentro del rango (cierra la ventana de este aseo).
+                'next_checkout_at' => $windowEnd,
             ];
         })->sortBy('checkout_at')->values();
     }

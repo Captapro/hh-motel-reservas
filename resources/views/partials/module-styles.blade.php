@@ -10,4 +10,5 @@
     .mod-dark { --dot:#111111; }
     .mod-amber { --dot:#a8530f; }
     .mod-gray { --dot:#4b5563; }
+    .mod-red { --dot:#dc2626; }
 </style>

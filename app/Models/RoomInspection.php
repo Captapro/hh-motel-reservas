@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * ofrecerla. Cada fila es una inspección puntual, no un estado editable: el
  * historial completo queda a la vista por habitación.
  */
-#[Fillable(['room_id', 'inspected_by', 'shift', 'checklist', 'needs_maintenance', 'notes', 'defects', 'photos'])]
+#[Fillable(['room_id', 'inspected_by', 'shift', 'checklist', 'needs_maintenance', 'notes', 'defects', 'photos', 'resolved_at', 'resolved_by', 'resolved_note', 'resolved_user_id', 'resolved_staff_id'])]
 class RoomInspection extends Model
 {
     /**
@@ -42,7 +42,46 @@ class RoomInspection extends Model
             'checklist' => 'array',
             'photos' => 'array',
             'needs_maintenance' => 'boolean',
+            'resolved_at' => 'datetime',
         ];
+    }
+
+    /** La falla sigue abierta: marcó mantención y nadie la dio por corregida. */
+    public function hasPendingFailure(): bool
+    {
+        return $this->needs_maintenance && ! $this->resolved_at;
+    }
+
+    /**
+     * Ítems y muebles marcados «falla», por nombre (para mostrar qué hay que corregir).
+     *
+     * @return \Illuminate\Support\Collection<int, string>
+     */
+    public function failedItems(): \Illuminate\Support\Collection
+    {
+        $ck = (array) $this->checklist;
+        $furniture = $this->room?->furniture ?? collect();
+
+        return collect(self::ITEMS)->filter(fn ($label, $key) => ($ck[$key] ?? 'ok') === 'falla')->values()
+            ->merge($furniture->filter(fn ($f) => (($ck['furniture'] ?? [])[$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name))
+            ->values();
+    }
+
+    /**
+     * Da la falla por corregida. Solo la última inspección del Playroom con falla abierta:
+     * una más vieja ya quedó reemplazada por la ronda siguiente.
+     */
+    public function resolve(string $by, ?string $note, ?int $userId = null, ?int $staffId = null): bool
+    {
+        if (! $this->hasPendingFailure() || $this->room->latestInspection?->id !== $this->id) {
+            return false;
+        }
+        $this->update(['resolved_at' => now(), 'resolved_by' => mb_substr($by, 0, 100), 'resolved_note' => filled($note) ? trim($note) : null,
+            'resolved_user_id' => $userId, 'resolved_staff_id' => $staffId]);
+        AuditLog::record($userId, 'habitacion.mantencion_corregida', 'Room', $this->room_id, ['inspection_id' => $this->id],
+            ['resolved_by' => $this->resolved_by, 'resolved_note' => $this->resolved_note, 'staff_id' => $staffId]);
+
+        return true;
     }
 
     public function room(): BelongsTo

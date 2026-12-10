@@ -1,4 +1,4 @@
-@php $room = $entry['room']; $status = $entry['status']; $offer = ($roomOffers ?? [])[$room->id] ?? null; $needsMaintenance = $room->latestInspection && $room->latestInspection->needs_maintenance; @endphp
+@php $room = $entry['room']; $status = $entry['status']; $offer = ($roomOffers ?? [])[$room->id] ?? null; $needsMaintenance = (bool) $room->latestInspection?->hasPendingFailure(); @endphp
 @php $cardTarget = ($status['current_booking'] ?? null) ? route('reservations.show', $status['current_booking']->code) : route('rooms.bookings', $room); @endphp
 @php
     // Aviso "por vencer": la estadía en curso termina en 10 minutos o menos.

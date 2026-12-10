@@ -164,6 +164,7 @@ Route::get('/qr/mucamas/aseo/{room}/escanear/{accion}', [MucamaWorkController::c
 Route::post('/qr/mucamas/aseo/{room}/escaneo', [MucamaWorkController::class, 'confirmScan'])->middleware(['throttle:30,1,mucamas.work.scan.confirm', 'mucama'])->name('mucamas.work.scan.confirm');
 Route::post('/qr/mucamas/aseo/{room}/empezar', [MucamaWorkController::class, 'start'])->middleware(['throttle:30,1,mucamas.work.start', 'mucama'])->name('mucamas.work.start');
 Route::post('/qr/mucamas/aseo/{room}/terminar', [MucamaWorkController::class, 'finish'])->middleware(['throttle:30,1,mucamas.work.finish', 'mucama'])->name('mucamas.work.finish');
+Route::post('/qr/mucamas/mantencion/{inspection}/corregido', [MucamaWorkController::class, 'resolveMaintenance'])->middleware(['throttle:20,1,mucamas.maintenance.resolve', 'mucama'])->name('mucamas.maintenance.resolve');
 Route::post('/qr/mucamas/novedad', [MucamaWorkController::class, 'note'])->middleware(['throttle:20,1,mucamas.note', 'mucama'])->name('mucamas.work.note');
 Route::get('/qr/mucamas', [RoomQrController::class, 'mucamaPanel'])->middleware('mucama')->name('rooms.qr.mucama_panel');
 Route::get('/qr/mucamas/imagen.png', [RoomQrController::class, 'mucamaPanelImage'])->name('rooms.qr.mucama_panel_image');
@@ -297,6 +298,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::get('/ronda-de-turno', [ShiftRoundController::class, 'index'])->name('shift_round.index');
     Route::get('/ronda-de-turno/escanear', [ShiftRoundController::class, 'scan'])->name('shift_round.scan');
     Route::get('/mantencion', [RoomInspectionController::class, 'panel'])->name('rooms.inspections.panel');
+    Route::post('/mantencion/{inspection}/corregido', [RoomInspectionController::class, 'resolve'])->whereNumber('inspection')->name('rooms.inspections.resolve');
     Route::post('/mantencion/descartar-sin-detalle', [RoomInspectionController::class, 'dismissEmpty'])->middleware('role:soporte')->name('rooms.inspections.dismiss_empty');
     Route::get('/mantencion/foto/{inspection}/{index}', [RoomInspectionController::class, 'photo'])->whereNumber('index')->name('rooms.inspections.photo');
     Route::get('/habitaciones/{room}/inspeccion', [RoomInspectionController::class, 'create'])->name('rooms.inspections.create');

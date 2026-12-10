@@ -19,6 +19,7 @@ class RoomClosingController extends Controller
         return view('aseo.closing', [
             'report' => $log->day($day),
             'history' => $log->history($latest),
+            'conflicts' => $log->openingConflicts($latest, 30),
             'latest' => $latest,
             'labels' => RoomClosingLog::STATUS_LABELS,
         ]);

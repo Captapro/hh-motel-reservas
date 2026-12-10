@@ -72,6 +72,8 @@ class RoomAseoReactivationTest extends TestCase
             '2026_12_10_150000_create_store_credits.php',
             '2026_09_15_230000_create_room_furniture_tables.php',
             '2026_09_15_231000_create_room_inspections_table.php',
+            '2026_09_15_234000_add_round_details_to_room_inspections.php',
+            '2026_12_10_170000_add_resolution_to_room_inspections.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
@@ -360,6 +362,18 @@ class RoomAseoReactivationTest extends TestCase
             ->withSession(['qr_scanned_at.'.$this->room->id => now()->timestamp])
             ->get(route('rooms.inspections.create', $this->room).'?qr=1')
             ->assertRedirect(route('rooms.qr.show', $this->room));
+    }
+
+    public function test_mucama_panel_lists_open_failures_with_a_fix_button_until_they_are_fixed(): void
+    {
+        $insp = \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Ronda', 'checklist' => ['luces' => 'falla', 'furniture' => []], 'needs_maintenance' => true, 'defects' => 'Luz del baño quemada']);
+        $mucama = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
+        $this->withSession(['mucama_staff_id' => $mucama->id])->get(route('rooms.qr.mucama_panel'))
+            ->assertOk()->assertSeeInOrder(['Fallas por corregir', $this->room->name, 'Luces', 'Luz del baño quemada', 'Marcar como corregido']);
+
+        $this->withSession(['mucama_staff_id' => $mucama->id])->post(route('mucamas.maintenance.resolve', $insp), ['resolved_note' => 'Cambié la ampolleta']);
+        $this->withSession(['mucama_staff_id' => $mucama->id])->get(route('rooms.qr.mucama_panel'))
+            ->assertOk()->assertDontSee('Fallas por corregir');
     }
 
     public function test_upcoming_arrivals_go_first_in_both_panels(): void

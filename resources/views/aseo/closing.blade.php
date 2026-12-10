@@ -81,6 +81,13 @@
         @endif
     </p>
 
+    @if ($report['motel_opens_at'])
+        <div class="cards" style="margin-bottom:12px;">
+            <div class="card"><div class="label">Abrimos con</div><div class="value ok">{{ $s['ready_at_opening'] }}</div><div class="hint">Playrooms listos a las {{ $report['motel_opens_at']->format('H:i') }}</div></div>
+            <div class="card"><div class="label">Sucios a la apertura</div><div class="value {{ $s['dirty_at_opening'] ? 'bad' : 'ok' }}">{{ $s['dirty_at_opening'] }}</div><div class="hint">{{ $s['dirty_at_opening'] ? implode(', ', $s['dirty_names']) : 'todo listo al abrir' }}</div></div>
+        </div>
+    @endif
+
     <div class="cards">
         <div class="card"><div class="label">Listas al cierre</div><div class="value ok">{{ $s['ready'] }}</div><div class="hint">activas y libres</div></div>
         <div class="card"><div class="label">Quedaron en aseo</div><div class="value warn">{{ $s['aseo'] }}</div><div class="hint">{{ $s['pending_left'] ? $s['pending_left'].' sin habilitar después' : 'todas se habilitaron' }}</div></div>
@@ -124,6 +131,7 @@
                 </td>
                 <td>{{ $r['opened_by'] ?? ($r['opened_at'] ? '—' : '') }}@if ($r['cleaned_by'])<br><span class="muted">aseo: {{ $r['cleaned_by'] }}</span>@endif</td>
                 <td class="muted">
+                    @if ($r['dirty_at_opening'])<span class="pill fuera">Sucio al abrir</span> @endif
                     @if ($r['on_check_in']) se habilitó al ingresar un cliente @endif
                     @if ($r['opened_at'] && $report['motel_opens_at']) {{ $afterOpen($r['opened_at'], $report['motel_opens_at']) }} @endif
                     @if ($st['note']) {{ $st['note'] }} @endif
@@ -150,7 +158,7 @@
         <p class="muted">Todavía no hay días registrados.</p>
     @else
         <div class="table-wrap"><table>
-            <thead><tr><th>Día</th><th class="n">Listas</th><th class="n">En aseo</th><th class="n">Ocupadas</th><th class="n">Fuera</th><th>Abrió el motel</th><th>Primera habilitación</th><th>Última</th><th class="n">Habilitadas</th><th class="n">Aseo sin habilitar</th></tr></thead>
+            <thead><tr><th>Día</th><th class="n">Listas</th><th class="n">En aseo</th><th class="n">Ocupadas</th><th class="n">Fuera</th><th>Abrió el motel</th><th class="n">Abrimos con</th><th class="n">Sucios al abrir</th><th>Primera habilitación</th><th>Última</th><th class="n">Habilitadas</th><th class="n">Aseo sin habilitar</th></tr></thead>
             <tbody>
             @foreach ($history as $h)
                 <tr class="{{ $h['date']->isSameDay($d) ? 'current' : '' }}">
@@ -160,6 +168,8 @@
                     <td class="n info">{{ $h['occupied'] }}</td>
                     <td class="n bad">{{ $h['out'] }}</td>
                     <td class="n">{{ $h['motel_opens_at'] ? $h['motel_opens_at']->format('H:i') : 'corrido' }}</td>
+                    <td class="n ok">{{ $h['ready_at_opening'] ?? '—' }}</td>
+                    <td class="n {{ $h['dirty_at_opening'] ? 'bad' : '' }}" title="{{ implode(', ', $h['dirty_names']) }}">{{ $h['motel_opens_at'] ? $h['dirty_at_opening'] : '—' }}</td>
                     <td class="n">{{ $hm($h['first_opened']) }}</td>
                     <td class="n">{{ $hm($h['last_opened']) }}</td>
                     <td class="n">{{ $h['opened'] }}</td>
@@ -171,7 +181,42 @@
         <p class="muted">* Día reconstruido con el registro de cambios del tablero (antes de que existiera la foto diaria).</p>
     @endif
 
+    <h2>Dónde se traba la apertura (últimos 30 días)</h2>
+    @if ($conflicts['days'] === 0)
+        <p class="muted">Todavía no hay días con apertura registrada.</p>
+    @elseif ($conflicts['rooms']->isEmpty())
+        <p class="muted">En {{ $conflicts['days'] }} aperturas, el motel siempre abrió con todo listo.</p>
+    @else
+        <p class="muted" style="margin:0 0 10px;">De {{ $conflicts['days'] }} aperturas: qué Playroom seguía sucio cuando abrió el motel y cuánto tardó en quedar listo después.</p>
+        <div class="table-wrap" style="margin-bottom:14px;"><table>
+            <thead><tr><th>Categoría</th><th class="n">Veces sucio al abrir</th><th class="n">Promedio por apertura</th><th class="n">Playrooms afectados</th><th class="n">Atraso promedio</th></tr></thead>
+            <tbody>
+            @foreach ($conflicts['categories'] as $c)
+                <tr><td><b>{{ $c['name'] }}</b></td><td class="n bad">{{ $c['times'] }}</td><td class="n">{{ $c['per_day'] }}</td><td class="n">{{ $c['rooms'] }} de {{ $c['of_rooms'] }}</td><td class="n">{{ $c['avg_delay'] !== null ? \App\Support\TimeFormat::minutes($c['avg_delay']) : '—' }}</td></tr>
+            @endforeach
+            </tbody>
+        </table></div>
+        <div class="table-wrap"><table>
+            <thead><tr><th>Playroom</th><th>Categoría</th><th class="n">Veces sucio al abrir</th><th class="n">% de aperturas</th><th class="n">Atraso promedio</th><th class="n">Peor atraso</th><th class="n">No se habilitó ese día</th><th>Última vez</th></tr></thead>
+            <tbody>
+            @foreach ($conflicts['rooms'] as $r)
+                <tr>
+                    <td><b>{{ $r['room']->name }}</b></td>
+                    <td>{{ $r['room']->category?->name }}</td>
+                    <td class="n bad">{{ $r['times'] }}</td>
+                    <td class="n">{{ $r['share'] }}%</td>
+                    <td class="n">{{ $r['avg_delay'] !== null ? \App\Support\TimeFormat::minutes($r['avg_delay']) : '—' }}</td>
+                    <td class="n">{{ $r['max_delay'] !== null ? \App\Support\TimeFormat::minutes($r['max_delay']) : '—' }}</td>
+                    <td class="n">{{ $r['never'] ?: '' }}</td>
+                    <td><a class="day-link" href="{{ route('aseo.closing', $r['last']->toDateString()) }}">{{ $dayName($r['last']) }}</a></td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table></div>
+    @endif
+
     <div class="note">
+        «Abrimos con» cuenta los Playrooms listos y libres a la hora en que abrió el motel (los que ya estaban listos al cierre más los que se habilitaron antes de abrir). «Sucio al abrir» es uno que quedó en aseo al cierre y no estaba listo a esa hora.
         El día operativo corta a las {{ \App\Services\Rooms\RoomClosingLog::CUT_TIME }}: lo que pasa en la madrugada cuenta para el día anterior. "Se habilitó" es la primera vez que el Playroom pasó a <b>lista</b> después del cierre (aseo listo desde el tablero, cambio de estado, o al ingresar un cliente). Los pisos y categorías que se prenden o apagan quedan registrados desde hoy.
     </div>
     </div>

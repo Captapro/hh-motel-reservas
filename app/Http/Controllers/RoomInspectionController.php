@@ -108,8 +108,22 @@ class RoomInspectionController extends Controller
         ]);
 
         return view('rooms.inspection-panel', [
-            'needsMaintenance' => $entries->filter(fn (array $e) => $e['inspection']?->needs_maintenance)->values(),
+            'needsMaintenance' => $entries->filter(fn (array $e) => $e['inspection']?->hasPendingFailure())->values(),
+            'recentlyResolved' => RoomInspection::with('room')->whereNotNull('resolved_at')->where('resolved_at', '>=', now()->subDays(7))
+                ->latest('resolved_at')->take(20)->get(),
         ]);
+    }
+
+    /** Recepción o administración da por corregida la falla de la última inspección de un Playroom. */
+    public function resolve(Request $request, RoomInspection $inspection): RedirectResponse
+    {
+        $data = $request->validate(['resolved_note' => ['nullable', 'string', 'max:500']]);
+        $name = $inspection->room->name;
+        if (! $inspection->resolve($request->user()->name, $data['resolved_note'] ?? null, $request->user()->id)) {
+            return back()->withErrors(['resolved_note' => 'Esa falla ya estaba corregida o hay una inspección más nueva de '.$name.'.']);
+        }
+
+        return back()->with('status', $name.': falla marcada como corregida.');
     }
 
     /**
@@ -123,7 +137,7 @@ class RoomInspectionController extends Controller
         $dismissed = [];
         foreach (Room::with('latestInspection')->get() as $room) {
             $i = $room->latestInspection;
-            if (! $i || ! $i->needs_maintenance || filled($i->notes) || filled($i->defects) || ! empty($i->photos)) {
+            if (! $i || ! $i->hasPendingFailure() || filled($i->notes) || filled($i->defects) || ! empty($i->photos)) {
                 continue;
             }
             $i->update(['needs_maintenance' => false]);

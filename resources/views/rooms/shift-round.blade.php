@@ -179,7 +179,9 @@
                         <div class="rd-name">{{ $room->name }}</div>
                         <div class="rd-meta">{{ $insp->created_at->timezone('America/Santiago')->format('H:i') }} · {{ $insp->inspected_by }}@if ($insp->shift) · {{ $insp->shift }}@endif</div>
                     </div>
-                    @if ($insp->needs_maintenance)
+                    @if ($insp->needs_maintenance && $insp->resolved_at)
+                        <span class="rd-meta">✓ Falla corregida por {{ $insp->resolved_by }} · ver detalle</span>
+                    @elseif ($insp->needs_maintenance)
                         <span class="rd-warn">⚠ {{ $failCount }} con falla · ver detalle</span>
                     @else
                         <span class="rd-meta">✓ Todo en orden · ver detalle</span>

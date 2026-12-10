@@ -67,7 +67,7 @@
     <div class="topline">
         <div>
             <h1>Aseo del día — {{ ucfirst($day->locale('es')->isoFormat('dddd D [de] MMMM')) }}</h1>
-            <p class="sub" style="margin:4px 0 0;">Una fila por cada salida real (check-out) registrada ese día.</p>
+            <p class="sub" style="margin:4px 0 0;">Una fila por cada salida real (check-out) del día, más los aseos que quedaron sin hacer de días anteriores (arriba, marcados «Día anterior»).</p>
         </div>
         <div class="nav-day">
             <a href="{{ route('aseo.daily', $day->copy()->subDay()->toDateString()) }}">← Día anterior</a>
@@ -79,7 +79,8 @@
     </div>
 
     <div class="cards">
-        <div class="card count"><div class="label">Salidas del día</div><div class="value">{{ $rows->count() }}</div></div>
+        <div class="card count"><div class="label">Salidas del día</div><div class="value">{{ $todayRows->count() }}</div></div>
+        <div class="card manual"><div class="label">Arrastrados de días anteriores</div><div class="value">{{ $carried->count() }}</div></div>
         <div class="card auto"><div class="label">Aseo cerrado</div><div class="value">{{ $rows->where('pending', false)->count() }}</div></div>
         <div class="card manual"><div class="label">Aseo pendiente</div><div class="value">{{ $rows->where('pending', true)->count() }}</div></div>
     </div>
@@ -100,7 +101,7 @@
 
     <div class="table-wrap">
         @if ($rows->isEmpty())
-            <p class="empty">No hubo salidas registradas este día.</p>
+            <p class="empty">No hubo salidas registradas este día ni aseos pendientes de días anteriores.</p>
         @else
             <table>
                 <thead>
@@ -110,10 +111,10 @@
                 </thead>
                 <tbody>
                     @foreach ($rows as $row)
-                        <tr>
-                            <td>{{ $row['room']->name }}</td>
+                        <tr @if (! empty($row['carried'])) style="background:#fff7ed;" @endif>
+                            <td>{{ $row['room']->name }}@if (! empty($row['carried']))<br><span class="pill manual" title="Salida de un día anterior que no quedó hecha ese día">Día anterior</span>@endif</td>
                             <td><a class="code" href="{{ route('reservations.show', $row['booking']->code) }}">{{ $row['booking']->code }}</a></td>
-                            <td>{{ $row['checkout_at']->timezone('America/Santiago')->format('H:i') }}</td>
+                            <td>{{ $row['checkout_at']->timezone('America/Santiago')->format(! empty($row['carried']) ? 'd/m H:i' : 'H:i') }}</td>
                             <td>{{ $row['ready_at'] ? $row['ready_at']->timezone('America/Santiago')->format('d/m H:i') : '—' }}</td>
                             <td>{{ $row['cleaned_by'] ?? '—' }}</td>
                             <td>

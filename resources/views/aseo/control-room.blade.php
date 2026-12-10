@@ -20,7 +20,7 @@
         <div class="card"><div class="label">Tiempo promedio</div><div class="value">{{ F::minutes($summary['avg']) }}</div><div class="hint">categoría: {{ F::minutes($categoryAvg) }}</div></div>
         <div class="card"><div class="label">Espera promedio</div><div class="value">{{ F::minutes($summary['avg_wait']) }}</div><div class="hint">salida → inicio de aseo</div></div>
         <div class="card"><div class="label">Lentos</div><div class="value">{{ $summary['slow'] }}</div></div>
-        <div class="card"><div class="label">Mantención</div><div class="value" style="font-size:15px;{{ $room->latestInspection?->needs_maintenance ? 'color:#f3b8b8' : '' }}">{{ $room->latestInspection ? ($room->latestInspection->needs_maintenance ? 'Con falla' : 'Sin fallas') : 'Sin inspección' }}</div><div class="hint">última inspección {{ F::at($room->latestInspection?->created_at) }}</div></div>
+        <div class="card"><div class="label">Mantención</div><div class="value" style="font-size:15px;{{ $room->latestInspection?->hasPendingFailure() ? 'color:#f3b8b8' : '' }}">{{ $room->latestInspection ? ($room->latestInspection->needs_maintenance ? 'Con falla' : 'Sin fallas') : 'Sin inspección' }}</div><div class="hint">última inspección {{ F::at($room->latestInspection?->created_at) }}</div></div>
     </div>
 
     @if ($byStaff->isNotEmpty())
@@ -78,7 +78,7 @@
                             <td>🔎 Inspección{{ $i->shift ? ' · '.$i->shift : '' }}</td>
                             <td>{{ $i->inspected_by }}</td>
                             <td colspan="5"></td>
-                            <td>@if ($i->needs_maintenance)<span class="tag t-bad">Con falla</span>@else<span class="tag t-ok">Sin fallas</span>@endif</td>
+                            <td>@if ($i->needs_maintenance && $i->resolved_at)<span class="tag t-ok" title="{{ $i->resolved_by }}{{ $i->resolved_note ? ': '.$i->resolved_note : '' }}">Falla corregida</span>@elseif ($i->needs_maintenance)<span class="tag t-bad">Con falla</span>@else<span class="tag t-ok">Sin fallas</span>@endif</td>
                             <td style="font-size:12px;max-width:260px;">{{ collect([$i->defects, $i->notes])->filter()->implode(' · ') }}</td>
                         </tr>
                     @endif

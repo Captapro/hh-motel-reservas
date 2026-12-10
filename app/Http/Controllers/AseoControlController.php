@@ -66,7 +66,7 @@ class AseoControlController extends Controller
                 'last' => $own->first(fn (array $r) => $r['staff_name']),
                 'top_staff' => $top->keys()->first(),
                 'top_count' => $top->first(),
-                'maintenance' => (bool) $room->latestInspection?->needs_maintenance,
+                'maintenance' => (bool) $room->latestInspection?->hasPendingFailure(),
             ];
         });
 
