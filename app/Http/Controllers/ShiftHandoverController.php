@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ShiftHandover;
+use App\Services\Payments\MachineChargeGuard;
 use App\Services\Shifts\ShiftHandoverService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,13 +13,13 @@ use Illuminate\View\View;
 /**
  * Entrega de turno del anfitrión. Al entrar no puede trabajar hasta recibir
  * el turno (EnsureShiftReceived); al salir, "Salir" lo trae a entregarlo.
- * Se cruzan solo los productos: el efectivo va directo a la caja, no pasa de
- * anfitrión a anfitrión. El formulario viene lleno con el stock del sistema; si
- * el anfitrión corrige algo, queda como diferencia para el administrador.
+ * Se cuentan en blanco los productos y el efectivo; al entregar, además, se
+ * revisan los cobros de la máquina del turno. Lo que no cuadre hay que
+ * arreglarlo o explicarlo para poder cerrar, y queda para el administrador.
  */
 class ShiftHandoverController extends Controller
 {
-    public function __construct(private ShiftHandoverService $handovers) {}
+    public function __construct(private ShiftHandoverService $handovers, private MachineChargeGuard $machine) {}
 
     public function receive(): View
     {
@@ -35,6 +36,7 @@ class ShiftHandoverController extends Controller
         return view('shifts.handover', [
             'kind' => $kind,
             'products' => $this->handovers->countableProducts(),
+            'countCash' => ShiftHandoverService::cashReady(),
         ]);
     }
 
@@ -53,24 +55,44 @@ class ShiftHandoverController extends Controller
     {
         abort_unless(in_array($kind, ['recibir', 'entregar'], true), 404);
 
+        $countCash = ShiftHandoverService::cashReady();
         $validated = $request->validate([
             'counts' => ['array'],
             'counts.*' => ['required', 'integer', 'min:0'],
+            'cash' => [$countCash ? 'required' : 'nullable', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'explain' => ['array'],
+            'explain.*' => ['nullable', 'string', 'max:500'],
         ], [
             'counts.*.required' => 'Falta contar un producto (si no hay, pon 0).',
+            'cash.required' => 'Falta contar el efectivo de la caja (si no hay, pon 0).',
         ]);
+
+        // Al entregar se revisan los cobros de la máquina de todo el turno.
+        $machine = null;
+        if ($kind === 'entregar') {
+            $log = $request->user()->openShiftLog();
+            $from = $log?->started_at ?? ShiftHandover::where('user_id', $request->user()->id)->where('kind', 'recibir')->latest('id')->first()?->created_at ?? now()->subHours(12);
+            $from = $from->max(MachineChargeGuard::since());
+            $machine = $this->machine->check($from, now());
+        }
 
         $handover = $this->handovers->record(
             $request->user(),
             $kind,
             array_map('intval', $validated['counts'] ?? []),
             $validated['notes'] ?? null,
+            $countCash ? (int) $validated['cash'] : null,
+            $validated['explain'] ?? [],
+            $machine,
         );
 
         $summary = $handover->has_differences
-            ? 'Quedó registrado con diferencias y se avisó al administrador.'
+            ? 'Quedó registrado con diferencias y tu explicación; se avisó al administrador.'
             : 'Todo cuadró.';
+        if ($machine['error'] ?? false) {
+            $summary .= ' No se pudo revisar la máquina (Mercado Pago no respondió).';
+        }
 
         if ($kind === 'entregar') {
             $request->user()->openShiftLog()?->update(['ended_at' => now()]);

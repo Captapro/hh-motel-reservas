@@ -37,6 +37,9 @@
         .errors { background:#3a1c1c; border:1px solid #7a2d2d; color:#f3b8b8; padding:11px 13px; border-radius:8px; margin-bottom:16px; font-size:13.5px; line-height:1.45; }
         button.later { width:100%; margin-top:10px; background:transparent; color:#ddd; border:1px solid #3a3a3a; padding:12px; border-radius:9px; font-size:14.5px; font-weight:600; cursor:pointer; }
         button.later:hover { border-color:var(--hh-accent); color:#fff; }
+        .issue { border:1px solid #7a2d2d; background:#2a1515; border-radius:10px; padding:4px 12px 12px; margin-top:14px; }
+        .issue h2 { color:#ffb0b0; margin-top:10px; }
+        .issue-msg { color:#f3c2c2; font-size:13px; line-height:1.45; margin:0 0 8px; }
         .foot { display:flex; justify-content:space-between; align-items:center; margin-top:18px; font-size:13px; }
         .foot a, .foot button { color:#888; background:none; border:none; font:inherit; cursor:pointer; text-decoration:none; padding:0; }
         .foot a:hover, .foot button:hover { color:#ddd; }
@@ -47,18 +50,23 @@
         <div class="brand">HH MOTEL</div>
         @if ($kind === 'recibir')
             <h1>Recibir turno</h1>
-            <p class="lead">Hola {{ auth()->user()->name }}. Cuenta los productos y anota lo que ves. Al aceptar, lo que recibes queda a tu cargo.</p>
+            <p class="lead">Hola {{ auth()->user()->name }}. Cuenta los productos{{ $countCash ? ' y el efectivo de la caja' : '' }} y anota lo que ves. Al aceptar, lo que recibes queda a tu cargo.</p>
         @else
             <h1>Entregar turno</h1>
-            <p class="lead">Antes de salir, cuenta los productos que dejas y anota lo que ves.</p>
+            <p class="lead">Antes de salir, cuenta los productos{{ $countCash ? ' y el efectivo' : '' }} que dejas. El sistema revisa también los cobros de la máquina de tu turno: si algo no cuadra, arréglalo o explica qué pasó para poder cerrar.</p>
         @endif
 
-        @if ($errors->any())
+        @php $explainKeys = collect(\App\Services\Shifts\ShiftHandoverService::CHECKS)->filter(fn ($k) => $errors->has('explain.'.$k) || filled(old('explain.'.$k))); @endphp
+        @php $otherErrors = collect($errors->getMessages())->reject(fn ($m, $k) => str_starts_with($k, 'explain.'))->flatten()->unique(); @endphp
+        @if ($otherErrors->isNotEmpty())
             <div class="errors">
-                @foreach (array_unique($errors->all()) as $error)
+                @foreach ($otherErrors as $error)
                     <div>{{ $error }}</div>
                 @endforeach
             </div>
+        @endif
+        @if ($explainKeys->isNotEmpty())
+            <div class="errors">⛔ Algo no cuadra. Revisa cada punto de la derecha: arréglalo (recuenta, anota el cobro o la venta que falta) o explica qué pasó para poder {{ $kind === 'recibir' ? 'aceptar' : 'entregar' }} el turno.</div>
         @endif
 
         <form method="POST" action="{{ route('shift.store', $kind) }}" id="handover-form">
@@ -87,12 +95,26 @@
                         <p id="count-progress" aria-live="polite" style="margin:0; font-size:20px; font-weight:700;"></p>
                     @endif
 
+                    @if ($countCash)
+                        <h2>Efectivo en caja</h2>
+                        <label class="big" for="cash">Cuenta billetes y monedas y escribe el total</label>
+                        <div class="money"><span>$</span><input type="number" id="cash" name="cash" min="0" step="1" inputmode="numeric" value="{{ old('cash') }}" autocomplete="off" required></div>
+                    @endif
+
+                    @foreach ($explainKeys as $key)
+                        <div class="issue">
+                            <h2>{{ ['productos' => 'Productos', 'efectivo' => 'Efectivo', 'maquina' => 'Máquina'][$key] }}: no cuadra</h2>
+                            @if ($errors->has('explain.'.$key))<p class="issue-msg">{{ $errors->first('explain.'.$key) }}</p>@endif
+                            <textarea name="explain[{{ $key }}]" rows="3" maxlength="500" placeholder="Qué pasó (ej: vendí 2 bebidas a la 204 y no las anoté)">{{ old('explain.'.$key) }}</textarea>
+                        </div>
+                    @endforeach
+
                     <h2>Notas</h2>
-                    <textarea name="notes" rows="5" placeholder="Si algo no cuadra, explica qué pasó (ej: faltan 2 bebidas)">{{ old('notes') }}</textarea>
+                    <textarea name="notes" rows="4" placeholder="Algo más que deba saber el siguiente turno">{{ old('notes') }}</textarea>
 
                     <label class="accept">
                         <input type="checkbox" required>
-                        <span>{{ $kind === 'recibir' ? 'Conté los productos y acepto el turno.' : 'Conté los productos y entrego el turno.' }}</span>
+                        <span>{{ $kind === 'recibir' ? 'Conté los productos'.($countCash ? ' y el efectivo' : '').' y acepto el turno.' : 'Conté los productos'.($countCash ? ' y el efectivo' : '').' y entrego el turno.' }}</span>
                     </label>
 
                     <button type="submit" class="go">{{ $kind === 'recibir' ? 'Acepto el turno' : 'Entregar turno y salir' }}</button>

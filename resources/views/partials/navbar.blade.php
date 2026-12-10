@@ -83,6 +83,11 @@
     @elseif (! empty($closeSoon) && $closeSoon->isNotEmpty())
         <div class="hh-shift-pending">⚠ {{ $closeSoon->map(fn ($b) => $b->room?->name.' (salió a las '.$b->ends_at->format('H:i').')')->implode(', ') }} pasó su hora de salida: ciérrala antes de que se bloqueen las reservas. <a href="{{ route('stays.pending') }}">Ver</a></div>
     @endif
+    @if (! empty($machineOverdue) && $machineOverdue->isNotEmpty())
+        <div class="hh-shift-pending hh-close-blocked">⛔ {{ $machineOverdue->count() === 1 ? 'Hay 1 cobro de la máquina sin registrar' : 'Hay '.$machineOverdue->count().' cobros de la máquina sin registrar' }} ({{ $machineOverdue->map(fn ($c) => '$'.number_format($c['amount'], 0, ',', '.').' a las '.$c['at']->format('H:i'))->implode(', ') }}): no se puede reservar ni hacer check-in hasta anotarlos. <a href="{{ route('machine.pending') }}">Registrar ahora</a></div>
+    @elseif (! empty($machineSoon) && $machineSoon->isNotEmpty())
+        <div class="hh-shift-pending">⚠ La máquina cobró {{ $machineSoon->map(fn ($c) => '$'.number_format($c['amount'], 0, ',', '.').' a las '.$c['at']->format('H:i'))->implode(', ') }} y todavía no está anotado: regístralo en su reserva antes de que se bloqueen las reservas. <a href="{{ route('machine.pending') }}">Ver</a></div>
+    @endif
     @if (! empty($shiftReceivePending))
         <div class="hh-shift-pending">⚠ Te falta recibir el turno (contar caja y productos). <a href="{{ route('shift.receive') }}">Recibir turno ahora</a></div>
     @endif

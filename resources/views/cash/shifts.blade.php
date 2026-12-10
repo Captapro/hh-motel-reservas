@@ -37,8 +37,8 @@
                         @endif
                     </div>
                 </div>
-                {{-- Solo los cuadres antiguos traen caja: ahora se cruzan únicamente productos. --}}
-                @if ($h->counted_cash || $h->expected_cash)
+                {{-- El efectivo se cuenta desde el 10-dic; los cuadres de productos solos no lo traen. --}}
+                @if ($h->cash_counted || $h->counted_cash || $h->expected_cash)
                 <div style="font-size:13.5px; margin-top:6px;">
                     Caja: contó <b>{{ $money($h->counted_cash) }}</b> · sistema {{ $money($h->expected_cash) }}
                     @if ($h->cashDifference() !== 0)
@@ -56,6 +56,25 @@
                 @elseif ($h->items->isNotEmpty())
                     <div class="sub" style="margin:4px 0 0;">Productos: {{ $h->items->count() }} contados, todos cuadran.</div>
                 @endif
+                @php $maq = $h->details['maquina'] ?? null; @endphp
+                @if ($maq && (! empty($maq['sin_registrar']) || ! empty($maq['sin_cobro'])))
+                    <div style="font-size:13.5px; margin-top:4px;">
+                        Máquina:
+                        @foreach ($maq['sin_registrar'] ?? [] as $c)
+                            <span style="color:#e8c76f;">cobró {{ $money($c['monto']) }} a las {{ \Illuminate\Support\Carbon::parse($c['hora'])->format('H:i') }} sin anotar</span>{{ $loop->last && empty($maq['sin_cobro']) ? '' : ' · ' }}
+                        @endforeach
+                        @foreach ($maq['sin_cobro'] ?? [] as $p)
+                            <span style="color:#e88a9a;">{{ $money($p['monto']) }} con tarjeta ({{ $p['detalle'] ?: 'sin reserva' }}) que la máquina no tiene</span>{{ $loop->last ? '' : ' · ' }}
+                        @endforeach
+                    </div>
+                @elseif ($maq && ! empty($maq['sin_conexion']))
+                    <div class="sub" style="margin:4px 0 0;">Máquina: no se pudo revisar (Mercado Pago no respondió).</div>
+                @elseif ($maq)
+                    <div class="sub" style="margin:4px 0 0;">Máquina: todos los cobros del turno anotados.</div>
+                @endif
+                @foreach ($h->details['explicaciones'] ?? [] as $what => $text)
+                    <div style="font-size:13.5px; margin-top:4px; color:#ffd2d2;">Explicación ({{ $what }}): “{{ $text }}”</div>
+                @endforeach
                 @if ($h->notes)
                     <div style="font-size:13.5px; margin-top:4px; color:#ccc;">Nota: “{{ $h->notes }}”</div>
                 @endif

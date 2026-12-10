@@ -16,6 +16,16 @@
             </label>
             <label>Tolerancia (minutos después de la hora de salida)</label>
             <input type="number" name="close_block_tolerance_minutes" min="0" max="240" step="5" value="{{ old('close_block_tolerance_minutes', $setting->close_block_tolerance_minutes) }}" required style="max-width:180px;">
+            @if ($machineReady)
+                <h2 style="margin-top:24px;">Cobros de la máquina sin registrar</h2>
+                <p class="sub" style="margin:0 0 8px;">Si la máquina cobra y el cobro no se anota en una reserva o venta suelta dentro del margen, recepción no puede crear reservas ni hacer check-in hasta anotarlo. Solo cuentan los cobros desde que se activa{{ $setting->machine_block_since ? ' (desde el '.$setting->machine_block_since->timezone('America/Santiago')->format('d-m H:i').')' : '' }}.</p>
+                <label style="display:flex; gap:8px; align-items:center;">
+                    <input type="checkbox" name="machine_block_enabled" value="1" style="width:auto;" @checked(old('machine_block_enabled', $setting->machine_block_enabled))>
+                    Bloqueo por cobros de la máquina activado
+                </label>
+                <label>Margen para anotar el cobro (minutos)</label>
+                <input type="number" name="machine_block_minutes" min="1" max="120" step="1" value="{{ old('machine_block_minutes', $setting->machine_block_minutes) }}" required style="max-width:180px;">
+            @endif
             <div class="actions" style="margin-top:18px;"><button class="btn" type="submit">Guardar</button></div>
         </form>
 

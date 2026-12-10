@@ -215,6 +215,8 @@ class MercadoPagoHistory
 
             return ['in_system' => true, 'booking' => $bookings->first(), 'voucher' => $payments->first()->voucher_number,
                 'counter_sale' => $counter->first(),
+                // Qué pagos del sistema calzaron con este cobro: sirve para saber cuáles no calzaron con nada.
+                'payment_ids' => $payments->pluck('id')->map(fn ($id) => (string) $id)->all(),
                 'rooms' => $bookings->map(fn ($b) => $b->room?->name)->filter()
                     ->concat($counter->map(fn (CounterSale $c) => 'Venta suelta '.$c->code))->implode(' + ') ?: null] + $r;
         };

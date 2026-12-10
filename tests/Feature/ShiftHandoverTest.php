@@ -101,10 +101,10 @@ class ShiftHandoverTest extends TestCase
 
         $this->from('/turno/recibir')
             ->post('/turno/recibir', ['counts' => [$this->beer->id => 8]])
-            ->assertRedirect('/turno/recibir')->assertSessionHasErrors('notes');
+            ->assertRedirect('/turno/recibir')->assertSessionHasErrors('explain.productos');
         $this->assertSame(0, ShiftHandover::count());
 
-        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 8], 'notes' => 'Faltan 2 cervezas'])
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 8], 'explain' => ['productos' => 'Faltan 2 cervezas']])
             ->assertRedirect();
 
         $handover = ShiftHandover::sole();

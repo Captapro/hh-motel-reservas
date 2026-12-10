@@ -12,13 +12,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * su turno. Lo contado pasa a ser la verdad: el stock se corrige y la
  * diferencia de efectivo se registra como movimiento de caja.
  */
-#[Fillable(['user_id', 'staff_shift_log_id', 'kind', 'expected_cash', 'counted_cash', 'has_differences', 'notes', 'reviewed_at', 'reviewed_by'])]
+#[Fillable(['user_id', 'staff_shift_log_id', 'kind', 'expected_cash', 'counted_cash', 'has_differences', 'notes', 'reviewed_at', 'reviewed_by', 'cash_counted', 'details'])]
 class ShiftHandover extends Model
 {
     protected function casts(): array
     {
         return [
             'has_differences' => 'boolean',
+            'cash_counted' => 'boolean',
+            'details' => 'array',
             'reviewed_at' => 'datetime',
         ];
     }

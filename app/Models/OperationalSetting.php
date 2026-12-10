@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
     'piso_3_norte_enabled', 'piso_3_sur_enabled',
     'conversations_since', 'aseo_needs_reception_confirm', 'shifts_auto_close',
     'close_block_enabled', 'close_block_tolerance_minutes',
+    'machine_block_enabled', 'machine_block_minutes', 'machine_block_since',
 ])]
 class OperationalSetting extends Model
 {
@@ -30,6 +31,9 @@ class OperationalSetting extends Model
             'shifts_auto_close' => 'boolean',
             'close_block_enabled' => 'boolean',
             'close_block_tolerance_minutes' => 'integer',
+            'machine_block_enabled' => 'boolean',
+            'machine_block_minutes' => 'integer',
+            'machine_block_since' => 'datetime',
         ];
     }
 
