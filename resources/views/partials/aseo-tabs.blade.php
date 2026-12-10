@@ -1,16 +1,34 @@
 @php
+    // Operaciones: «Control de aseo» concentra todo lo del aseo (día, en turno, registro,
+    // por Playroom, por mucama, rendimiento); el resto de Operaciones va en la fila de arriba.
+    $aseoPatterns = ['aseo.daily', 'aseo.week', 'aseo.month', 'aseo.performance', 'aseo.control.*', 'mucamas.activity*'];
+    $inAseo = request()->routeIs(...$aseoPatterns);
     $tabs = [
-        ['aseo.daily', ['aseo.daily', 'aseo.week', 'aseo.month'], 'Aseo del día'],
-        ['aseo.performance', 'aseo.performance', 'Rendimiento'],
+        ['aseo.daily', $aseoPatterns, 'Control de aseo'],
         ['aseo.closing', 'aseo.closing', 'Cierre de Playrooms'],
         ['shift_round.index', 'shift_round.*', 'Ronda de turno'],
-        ['mucamas.activity', 'mucamas.activity*', 'Mucamas en turno'],
         ['rooms.inspections.panel', 'rooms.inspections.*', 'Mantención'],
     ];
+    $subTabs = [
+        ['aseo.daily', ['aseo.daily', 'aseo.week', 'aseo.month'], 'Aseo del día'],
+        ['mucamas.activity', 'mucamas.activity*', 'Mucamas en turno'],
+        ['aseo.control.log', 'aseo.control.log', 'Registro de aseos'],
+        ['aseo.control.rooms', 'aseo.control.room*', 'Por Playroom'],
+        ['aseo.control.staff', 'aseo.control.staff*', 'Por mucama'],
+        ['aseo.performance', 'aseo.performance', 'Rendimiento'],
+    ];
 @endphp
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;">
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 {{ $inAseo ? '10px' : '16px' }};">
     @foreach ($tabs as [$destination, $pattern, $label])
         @php $on = request()->routeIs(...(array) $pattern); @endphp
         <a href="{{ route($destination) }}" style="padding:7px 14px;border-radius:7px;font-size:13px;text-decoration:none;{{ $on ? 'background:#ff7918;color:#111;font-weight:600;' : 'background:#1c1c1c;border:1px solid #333;color:#eee;' }}">{{ $label }}</a>
     @endforeach
 </div>
+@if ($inAseo)
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:8px;background:#161616;border:1px solid #2a2a2a;border-radius:9px;">
+        @foreach ($subTabs as [$destination, $pattern, $label])
+            @php $on = request()->routeIs(...(array) $pattern); @endphp
+            <a href="{{ route($destination) }}" style="padding:6px 12px;border-radius:6px;font-size:12.5px;text-decoration:none;{{ $on ? 'background:#2a1a0e;border:1px solid #ff7918;color:#ffb27a;font-weight:600;' : 'border:1px solid transparent;color:#bbb;' }}">{{ $label }}</a>
+        @endforeach
+    </div>
+@endif

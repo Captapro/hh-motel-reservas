@@ -2320,6 +2320,66 @@ class BookingIntegrityTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'saldo_favor.anular']);
     }
 
+    public function test_aseo_control_traces_each_checkout_to_its_cleaning_room_history_and_staff_sheet(): void
+    {
+        foreach (['2026_09_22_010022_add_pin_to_staff_table.php', '2026_09_22_010843_add_last_qr_scan_to_staff_table.php', '2026_09_22_012410_create_staff_shift_logs_table.php',
+            '2026_09_25_231158_add_user_id_to_staff_shift_logs_table.php',
+            '2026_09_15_231000_create_room_inspections_table.php', '2026_09_15_234000_add_round_details_to_room_inspections.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        \Illuminate\Support\Facades\Schema::create('room_cleanings', function ($t) {
+            $t->id(); $t->foreignId('room_id'); $t->foreignId('staff_id'); $t->timestamp('started_at'); $t->timestamp('finished_at')->nullable(); $t->text('notes')->nullable(); $t->timestamps();
+        });
+        \Illuminate\Support\Facades\Schema::create('cleaning_photos', function ($t) {
+            $t->id(); $t->foreignId('room_cleaning_id'); $t->string('mime', 30); $t->longText('data'); $t->unsignedInteger('size'); $t->timestamp('created_at')->nullable();
+        });
+        $admin = User::factory()->create(['role' => 'administrador', 'name' => 'Recepción Uno']);
+        $this->actingAs($admin);
+        $ana = \App\Models\Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        \App\Models\Staff::create(['name' => 'Bea', 'role' => 'Mucama', 'is_active' => true]);
+
+        // Salida 1: Ana escanea el aseo (5 min después de la salida, 25 min) y recepción lo da por listo.
+        $first = $this->booking(['starts_at' => Carbon::parse('2026-11-02 12:00')]);
+        $first->update(['checked_in_at' => Carbon::parse('2026-11-02 12:00'), 'checked_out_at' => Carbon::parse('2026-11-02 13:00'), 'booking_status' => 'FINALIZADA']);
+        $cleaning = \App\Models\RoomCleaning::create(['room_id' => $this->room->id, 'staff_id' => $ana->id, 'started_at' => Carbon::parse('2026-11-02 13:05'), 'finished_at' => Carbon::parse('2026-11-02 13:30'), 'notes' => 'Faltaba una toalla']);
+        AuditLog::create(['user_id' => $admin->id, 'action' => 'habitacion.aseo_listo', 'entity_type' => 'Room', 'entity_id' => $this->room->id, 'new_value' => ['cleaned_by' => 'Ana'], 'created_at' => Carbon::parse('2026-11-02 13:40')]);
+        // Salida 2: recepción la da por lista a nombre de Bea, sin que nadie escanee.
+        $second = $this->booking(['starts_at' => Carbon::parse('2026-11-02 15:00')]);
+        $second->update(['checked_in_at' => Carbon::parse('2026-11-02 15:00'), 'checked_out_at' => Carbon::parse('2026-11-02 16:00'), 'booking_status' => 'FINALIZADA']);
+        AuditLog::create(['user_id' => $admin->id, 'action' => 'habitacion.aseo_listo', 'entity_type' => 'Room', 'entity_id' => $this->room->id, 'new_value' => ['cleaned_by' => 'Bea'], 'created_at' => Carbon::parse('2026-11-02 16:30')]);
+        $this->travelTo(Carbon::parse('2026-11-02 18:00'));
+        \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Turno noche', 'checklist' => [], 'needs_maintenance' => true, 'defects' => 'Luz quemada']);
+
+        $log = $this->get(route('aseo.control.log', ['periodo' => 'hoy']))->assertOk()->assertSee('Control de aseo')->assertSee('Sin registro de mucama');
+        $summary = $log->viewData('summary');
+        $this->assertSame(2, $summary['exits']);
+        $this->assertSame(1, $summary['cleanings']);
+        $this->assertSame(1, $summary['no_record']);
+        $row = $log->viewData('rows')->firstWhere('cleaning.id', $cleaning->id);
+        $this->assertSame($first->id, $row['booking']->id);
+        $this->assertSame(5, $row['wait']);
+        $this->assertSame(25, $row['minutes']);
+        $this->assertSame('Recepción Uno', $row['ready_by']);
+        $this->assertSame('Bea', $log->viewData('rows')->firstWhere('no_record', true)['staff_name']);
+
+        // Filtro por mucama y descarga para Excel.
+        $this->assertCount(1, $this->get(route('aseo.control.log', ['periodo' => 'hoy', 'mucama' => $ana->id]))->viewData('rows'));
+        $csv = $this->get(route('aseo.control.log', ['periodo' => 'hoy', 'formato' => 'csv']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Sin registro de mucama', $csv);
+        $this->assertStringContainsString('Faltaba una toalla', $csv);
+
+        // Historial del Playroom: las dos salidas y la inspección con falla.
+        $this->get(route('aseo.control.rooms', ['periodo' => 'hoy']))->assertOk()->assertSee('GO 101')->assertSee('Con falla');
+        $this->get(route('aseo.control.room', [$this->room, 'periodo' => 'hoy']))->assertOk()
+            ->assertSee($first->code)->assertSee($second->code)->assertSee('Inspección')->assertSee('Luz quemada');
+
+        // Ficha de la mucama y lista del equipo (Bea sin aseos escaneados no rompe nada).
+        $sheet = $this->get(route('aseo.control.staff_show', [$ana, 'periodo' => 'hoy']))->assertOk()->assertSee('Faltaba una toalla');
+        $this->assertSame(1, $sheet->viewData('stats')['count']);
+        $this->get(route('aseo.control.staff', ['periodo' => 'hoy']))->assertOk()->assertSee('Ana')->assertSee('Bea');
+        $this->get(route('aseo.performance'))->assertOk()->assertSee('Por Playroom');
+    }
+
     public function test_reactivation_is_refused_when_the_slot_was_taken_or_the_time_already_passed(): void
     {
         Cache::flush();

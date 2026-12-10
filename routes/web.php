@@ -270,6 +270,12 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::get('/aseo/semana/{date?}', [AseoSummaryController::class, 'week'])->name('aseo.week');
     Route::get('/aseo/mes/{date?}', [AseoSummaryController::class, 'month'])->name('aseo.month');
     Route::get('/aseo/rendimiento', [App\Http\Controllers\AseoPerformanceController::class, 'index'])->name('aseo.performance');
+    // Control de aseo: registro de aseos, historial de cada Playroom y ficha de cada mucama.
+    Route::get('/aseo/control/registro', [App\Http\Controllers\AseoControlController::class, 'log'])->name('aseo.control.log');
+    Route::get('/aseo/control/playrooms', [App\Http\Controllers\AseoControlController::class, 'rooms'])->name('aseo.control.rooms');
+    Route::get('/aseo/control/playrooms/{room}', [App\Http\Controllers\AseoControlController::class, 'room'])->name('aseo.control.room');
+    Route::get('/aseo/control/mucamas', [App\Http\Controllers\AseoControlController::class, 'staff'])->name('aseo.control.staff');
+    Route::get('/aseo/control/mucamas/{staff}', [App\Http\Controllers\AseoControlController::class, 'staffShow'])->name('aseo.control.staff_show');
     Route::get('/aseo/cierre/{date?}', [RoomClosingController::class, 'show'])->name('aseo.closing');
     Route::get('/aseo/{date?}', [DailyAseoController::class, 'show'])->name('aseo.daily');
 

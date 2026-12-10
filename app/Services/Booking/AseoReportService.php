@@ -99,6 +99,8 @@ class AseoReportService
                 // Quién hizo el aseo -- va dentro del propio audit log de
                 // "aseo listo" (new_value.cleaned_by), sin tabla aparte.
                 'cleaned_by' => $readyLog?->new_value['cleaned_by'] ?? null,
+                // Quién de recepción lo dio por listo (usuario del sistema).
+                'ready_by_user_id' => $readyLog?->user_id,
             ];
         })->sortBy('checkout_at')->values();
     }
