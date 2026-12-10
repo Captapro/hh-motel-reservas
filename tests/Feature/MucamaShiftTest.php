@@ -291,6 +291,52 @@ class MucamaShiftTest extends TestCase
         $this->assertNull($d->fresh()->ended_at);
     }
 
+    public function test_reception_gets_30_minutes_to_deliver_and_is_not_closed_while_counting(): void
+    {
+        Schema::create('shift_close_times', function ($t) {
+            $t->id();
+            $t->unsignedTinyInteger('weekday');
+            $t->string('close_time', 5);
+            $t->timestamps();
+        });
+        Schema::create('operational_settings', function ($t) {
+            $t->id();
+            $t->boolean('shifts_auto_close')->default(true);
+            $t->timestamps();
+        });
+        \App\Models\ShiftCloseTime::create(['weekday' => 5, 'close_time' => '14:00']); // viernes 23/10
+        $host = \App\Models\User::factory()->create(['role' => 'recepcion']);
+        $log = StaffShiftLog::create(['user_id' => $host->id, 'started_at' => Carbon::parse('2026-10-23 08:00', 'America/Santiago')]);
+        $at = fn (string $hm) => $this->travelTo(Carbon::parse('2026-10-23 '.$hm, 'America/Santiago'));
+        $closer = \App\Services\Booking\ShiftAutoCloser::class;
+
+        // Aviso desde 15 min antes; después de la hora, en rojo con el plazo.
+        $at('13:30');
+        $this->assertNull($closer::closingNotice($log));
+        $at('13:50');
+        $this->assertFalse($closer::closingNotice($log)['passed']);
+        $at('14:20');
+        $notice = $closer::closingNotice($log);
+        $this->assertTrue($notice['passed']);
+        $this->assertSame('14:30', $notice['deadline']->timezone('America/Santiago')->format('H:i'));
+
+        // Dentro de los 30 minutos no se cierra.
+        $this->assertSame(0, $closer::run());
+        $this->assertNull($log->fresh()->ended_at);
+
+        // Pasado el margen, pero está en la pantalla de entrega cuadrando: tampoco.
+        $at('14:33');
+        $closer::markDelivering($log);
+        $at('14:35');
+        $this->assertSame(0, $closer::run());
+        $this->assertNull($log->fresh()->ended_at);
+
+        // Dejó la pantalla (sin señal hace más de 3 min): se cierra, con la hora de cierre.
+        $at('14:40');
+        $this->assertSame(1, $closer::run());
+        $this->assertSame('14:00', $log->fresh()->ended_at->timezone('America/Santiago')->format('H:i'));
+    }
+
     public function test_shift_close_panel_saves_hours_and_rejects_bad_ones(): void
     {
         Schema::create('shift_close_times', function ($t) {

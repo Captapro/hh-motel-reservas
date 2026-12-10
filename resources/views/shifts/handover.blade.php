@@ -151,6 +151,12 @@
             document.getElementById('handover-form').addEventListener('input', paint);
             paint();
         })();
+        @if ($kind === 'entregar')
+        // Mientras esta pantalla esté abierta (cuadrando), el turno no se cierra solo.
+        setInterval(function () {
+            fetch(@json(route('shift.delivering')), { method: 'POST', headers: { 'X-CSRF-TOKEN': @json(csrf_token()), 'Accept': 'application/json' }, credentials: 'same-origin' }).catch(function () {});
+        }, 60000);
+        @endif
         // Evita el doble envío si la conexión está lenta.
         document.getElementById('handover-form').addEventListener('submit', function (e) {
             if (e.defaultPrevented) return;

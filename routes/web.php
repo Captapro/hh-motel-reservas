@@ -208,6 +208,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/cobros-maquina', [App\Http\Controllers\MachineChargeController::class, 'index'])->name('machine.pending');
     Route::post('/cobros-maquina/{id}/liberar', [App\Http\Controllers\MachineChargeController::class, 'release'])->where('id', '[0-9]+')->middleware('role:administrador')->name('machine.release');
     Route::post('/turno/recibir/despues', [ShiftHandoverController::class, 'later'])->name('shift.later');
+    Route::post('/turno/entregando', [ShiftHandoverController::class, 'delivering'])->middleware('throttle:10,1,shift.delivering')->name('shift.delivering');
     Route::post('/turno/{kind}', [ShiftHandoverController::class, 'store'])->whereIn('kind', ['recibir', 'entregar'])->name('shift.store');
     Route::get('/mi-cuenta/clave', [PasswordController::class, 'edit'])->name('account.password');
     Route::put('/mi-cuenta/clave', [PasswordController::class, 'update'])->middleware('throttle:6,1,account.password')->name('account.password.update');

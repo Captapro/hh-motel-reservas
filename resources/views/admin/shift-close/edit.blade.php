@@ -30,6 +30,7 @@
                 Pon la hora del día en que ocurre el cierre. Un turno de noche que termina de madrugada va en el día en que termina: por ejemplo, el martes a las 08:30.
                 Si un día no tiene horas, el turno que empiece ese día se cierra en la próxima hora que haya. Si no hay ninguna hora cargada, no se cierra nada solo.
                 Solo se cierran los turnos; un aseo abierto no se toca.
+                Recepción tiene {{ \App\Services\Booking\ShiftAutoCloser::GRACE_MINUTES }} minutos después de la hora de cierre para entregar su turno (se le avisa en pantalla desde {{ \App\Services\Booking\ShiftAutoCloser::WARN_BEFORE_MINUTES }} minutos antes); si está en la pantalla de entrega cuadrando, no se le cierra hasta que termine (máximo {{ \App\Services\Booking\ShiftAutoCloser::MAX_EXTRA_MINUTES / 60 }} horas después de la hora).
             </p>
             <button class="btn" type="submit">Guardar</button>
         </form>

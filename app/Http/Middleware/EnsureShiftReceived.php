@@ -24,6 +24,7 @@ class EnsureShiftReceived
     public function handle(Request $request, Closure $next): Response
     {
         view()->share('shiftReceivePending', false);
+        view()->share('shiftClosing', null);
         $user = $request->user();
         $route = $request->route();
 
@@ -52,6 +53,12 @@ class EnsureShiftReceived
         } catch (\Illuminate\Database\QueryException $e) {
             // Sin las tablas de turnos (migración pendiente) no se bloquea el trabajo.
             return $next($request);
+        }
+
+        // Cerca de la hora de cierre: aviso arriba con cuánto le queda para entregar el turno.
+        try {
+            view()->share('shiftClosing', \App\Services\Booking\ShiftAutoCloser::closingNotice($log));
+        } catch (\Illuminate\Database\QueryException) {
         }
 
         if (! $received && (int) $request->session()->get('shift_receive_later') === $log->id) {

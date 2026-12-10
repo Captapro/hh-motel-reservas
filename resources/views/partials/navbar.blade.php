@@ -97,6 +97,16 @@
     @elseif (! empty($machineSoon) && $machineSoon->isNotEmpty())
         <div class="hh-shift-pending">⚠ La máquina cobró {{ $machineSoon->map(fn ($c) => '$'.number_format($c['amount'], 0, ',', '.').' a las '.$c['at']->format('H:i'))->implode(', ') }} y todavía no está anotado: regístralo en su reserva antes de que se bloqueen las reservas. <a href="{{ route('machine.pending') }}">Ver</a></div>
     @endif
+    @if (! empty($shiftClosing))
+        <div class="hh-shift-pending" style="background:{{ $shiftClosing['passed'] ? '#dc2626' : '#f59e0b' }}; color:#fff;">
+            @if ($shiftClosing['passed'])
+                ⏰ Tu turno cerró a las {{ $shiftClosing['at']->timezone('America/Santiago')->format('H:i') }}. Tienes hasta las <b>{{ $shiftClosing['deadline']->timezone('America/Santiago')->format('H:i') }}</b> para entregarlo; si no, se cierra tu sesión.
+            @else
+                ⏰ Tu turno cierra a las {{ $shiftClosing['at']->timezone('America/Santiago')->format('H:i') }}. Entrégalo (cuadra caja y productos) antes de las {{ $shiftClosing['deadline']->timezone('America/Santiago')->format('H:i') }}.
+            @endif
+            <a href="{{ route('shift.deliver') }}" style="color:#fff; font-weight:800; text-decoration:underline;">Entregar turno ahora</a>
+        </div>
+    @endif
     @if (! empty($shiftReceivePending))
         <div class="hh-shift-pending">⚠ Te falta recibir el turno (contar caja y productos). <a href="{{ route('shift.receive') }}">Recibir turno ahora</a></div>
     @endif

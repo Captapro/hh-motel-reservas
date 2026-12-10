@@ -26,9 +26,26 @@ class ShiftHandoverController extends Controller
         return $this->form('recibir');
     }
 
-    public function deliver(): View
+    public function deliver(Request $request): View
     {
+        $this->markDelivering($request);
+
         return $this->form('entregar');
+    }
+
+    /** La pantalla de entrega sigue abierta (cada minuto): mientras cuadra, el turno no se cierra solo. */
+    public function delivering(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $this->markDelivering($request);
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function markDelivering(Request $request): void
+    {
+        if ($log = $request->user()?->openShiftLog()) {
+            \App\Services\Booking\ShiftAutoCloser::markDelivering($log);
+        }
     }
 
     private function form(string $kind): View
@@ -71,6 +88,7 @@ class ShiftHandoverController extends Controller
         // Al entregar se revisan los cobros de la máquina de todo el turno.
         $machine = null;
         if ($kind === 'entregar') {
+            $this->markDelivering($request);
             $log = $request->user()->openShiftLog();
             $from = $log?->started_at ?? ShiftHandover::where('user_id', $request->user()->id)->where('kind', 'recibir')->latest('id')->first()?->created_at ?? now()->subHours(12);
             $from = $from->max(MachineChargeGuard::since());

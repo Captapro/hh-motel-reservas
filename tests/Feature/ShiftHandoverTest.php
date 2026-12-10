@@ -160,6 +160,22 @@ class ShiftHandoverTest extends TestCase
         $this->actingAs($admin)->get('/caja-turnos')->assertOk()->assertSee('Turnos cerrados sin entregar (1');
     }
 
+    public function test_the_deliver_screen_tells_the_system_the_host_is_counting(): void
+    {
+        $this->login();
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10], 'cash' => 0]);
+        $log = $this->host->shiftLogs()->first();
+        $this->assertFalse(\App\Services\Booking\ShiftAutoCloser::isDelivering($log));
+
+        $this->get(route('shift.deliver'))->assertOk()->assertSee('turno\\/entregando', false);
+        $this->assertTrue(\App\Services\Booking\ShiftAutoCloser::isDelivering($log));
+
+        $this->travel(5)->minutes();
+        $this->assertFalse(\App\Services\Booking\ShiftAutoCloser::isDelivering($log));
+        $this->postJson(route('shift.delivering'))->assertOk();
+        $this->assertTrue(\App\Services\Booking\ShiftAutoCloser::isDelivering($log));
+    }
+
     public function test_a_new_login_after_the_close_starts_a_new_shift(): void
     {
         $this->host->shiftLogs()->create(['started_at' => now()->subHours(9), 'ended_at' => now()->subHour()]);
