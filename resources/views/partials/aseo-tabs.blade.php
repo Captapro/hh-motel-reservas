@@ -25,10 +25,10 @@
     @endforeach
 </div>
 @if ($inAseo)
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:8px;background:#161616;border:1px solid #2a2a2a;border-radius:9px;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding:6px;background:#fff;border:1px solid #e5e7eb;border-radius:9px;box-shadow:0 1px 2px rgba(16,24,40,.05);">
         @foreach ($subTabs as [$destination, $pattern, $label])
             @php $on = request()->routeIs(...(array) $pattern); @endphp
-            <a href="{{ route($destination) }}" style="padding:6px 12px;border-radius:6px;font-size:12.5px;text-decoration:none;{{ $on ? 'background:#2a1a0e;border:1px solid #ff7918;color:#ffb27a;font-weight:600;' : 'border:1px solid transparent;color:#bbb;' }}">{{ $label }}</a>
+            <a href="{{ route($destination) }}" style="padding:6px 12px;border-radius:6px;font-size:12.5px;text-decoration:none;{{ $on ? 'background:#fff7ed;border:1px solid #ff7918;color:#c2410c;font-weight:600;' : 'border:1px solid transparent;color:#374151;' }}">{{ $label }}</a>
         @endforeach
     </div>
 @endif

@@ -43,6 +43,18 @@
         .fast { color:#8fd6a4; } .slow { color:#f3b8b8; }
         .empty { color:#666; font-size:13px; padding:8px 0; }
         .barline { height:7px; background:#ff7918; border-radius:4px; min-width:2px; }
+        /* Tema claro del sistema: textos y filas legibles sobre blanco. */
+        tr.insp-row td { background:#f9fafb !important; color:#374151 !important; }
+        td a { color:#c2410c !important; }
+        .fast { color:#15803d !important; } .slow { color:#dc2626 !important; }
+        a.btn.ghost { background:#fff !important; color:#c2410c !important; border:1px solid #fdba74 !important; }
+        .period-tabs a { background:#fff !important; color:#374151 !important; border-color:#d1d5db !important; }
+        .period-tabs a.active { background:#ff7918 !important; border-color:#ff7918 !important; color:#fff !important; }
+        .card .value { color:#111827; }
+        .t-ok { background:#ecfdf5 !important; color:#047857 !important; }
+        .t-warn { background:#fffbeb !important; color:#b45309 !important; }
+        .t-bad { background:#fef2f2 !important; color:#b91c1c !important; }
+        .t-info { background:#eff6ff !important; color:#1d4ed8 !important; }
     </style>
 </head>
 <body>

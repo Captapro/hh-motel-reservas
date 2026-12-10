@@ -73,7 +73,7 @@
                         </tr>
                     @else
                         @php $i = $e['inspection']; @endphp
-                        <tr style="background:#171717;">
+                        <tr class="insp-row">
                             <td style="white-space:nowrap;">{{ F::at($e['at']) }}</td>
                             <td>🔎 Inspección{{ $i->shift ? ' · '.$i->shift : '' }}</td>
                             <td>{{ $i->inspected_by }}</td>
