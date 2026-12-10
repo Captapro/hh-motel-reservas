@@ -97,8 +97,9 @@
         .addon-sep { font-size:11px; color:#777; margin: 12px 0 6px; text-transform:uppercase; letter-spacing:.04em; }
         #consumo { border-left: 3px solid #ff7918; }
         .addon-label { font-size:12.5px; color:#bbb; margin: 4px 0 6px; }
-        .pending-alert { background:#3a1c26; border:1px solid #7a2d4a; color:#f3a8c4; padding:10px 14px; border-radius:8px; font-size:13.5px; margin: 4px 0 12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
-        .pending-alert a { color:#fff; background:#ff7918; text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px; font-size:12.5px; white-space:nowrap; }
+        .pending-alert { background:#dc2626; border:2px solid #fecaca; color:#fff; padding:12px 16px; border-radius:10px; font-size:16px; font-weight:700; box-shadow:0 0 0 3px rgba(220,38,38,.25); margin: 4px 0 12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+        .pending-alert small { font-size:12px; font-weight:600; opacity:.95; }
+        .pending-alert a { color:#dc2626 !important; background:#fff !important; border:none !important; text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px; font-size:12.5px; white-space:nowrap; }
         ul.guests { margin:0; padding-left:18px; font-size:14px; }
         .col-primary { background:#ff7918; border-color:#ff7918; color:#111; }
         .col-primary:hover { background:#ff8f3d; color:#111; }
@@ -861,8 +862,8 @@
 
                 @if ($booking->balanceDue() > 0)
                     <div class="pending-alert">
-                        <span><strong>Saldo pendiente:</strong> ${{ number_format($booking->balanceDue(), 0, ',', '.') }}</span>
-                        <small>Se cobra desde el botón superior</small>
+                        <span>⚠ Saldo pendiente: ${{ number_format($booking->balanceDue(), 0, ',', '.') }}<br><small>No se puede hacer el check-out hasta cobrarlo.</small></span>
+                        <a href="{{ route('payments.create', ['code' => $booking->code]) }}">Cobrar saldo →</a>
                     </div>
                 @endif
 
