@@ -43,6 +43,12 @@ class MucamaWorkController extends Controller
         $request->session()->put('mucama_qr_at.'.$room->id, now()->timestamp);
         $mucama = $this->mucama($request);
         AuditLog::record(null, 'aseo.escaneo_qr', 'Room', $room->id, null, ['staff_id' => $mucama->id, 'staff_name' => $mucama->name]);
+        // Igual que abrir el QR con la cámara del teléfono: queda como su último Playroom
+        // (tarjeta «Mucamas en turno») y suma una parada a su recorrido si cambió de pieza.
+        if ($mucama->last_qr_room_id !== $room->id) {
+            AuditLog::record(null, 'habitacion.qr_visita', 'Room', $room->id, null, ['staff_id' => $mucama->id, 'staff_name' => $mucama->name]);
+        }
+        $mucama->update(['last_qr_room_id' => $room->id, 'last_qr_seen_at' => now()]);
 
         return response()->json(['ok' => true]);
     }

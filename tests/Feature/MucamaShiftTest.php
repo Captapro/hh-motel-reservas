@@ -130,6 +130,9 @@ class MucamaShiftTest extends TestCase
         $this->assertSame(0, RoomCleaning::count());
 
         $this->post(route('mucamas.work.scan.confirm', $room))->assertOk();
+        // El escaneo desde el panel también la deja ubicada en ese Playroom (tarjeta de recepción).
+        $this->assertSame($room->id, $mucama->fresh()->last_qr_room_id);
+        $this->assertNotNull($mucama->fresh()->last_qr_seen_at);
         $this->post(route('mucamas.work.start', $room))->assertRedirect(route('rooms.qr.mucama_panel'));
         $this->assertSame(1, RoomCleaning::whereNull('finished_at')->count());
 
