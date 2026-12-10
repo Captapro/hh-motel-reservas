@@ -596,9 +596,9 @@
                         <label style="font-size:12px;">Motivo<br>
                             <input type="text" name="reason" required maxlength="300" value="{{ old('reason') }}" placeholder="Ej.: descuento estudiante aplicado en recepción, voucher 33 por $16.000" style="width:100%;">
                         </label>
-                        <label style="font-size:12px; display:flex; gap:8px; align-items:flex-start;">
-                            <input type="checkbox" name="leave_balance" value="1" @checked(old('leave_balance')) style="width:auto; margin-top:2px;">
-                            <span>Dejar el saldo pendiente (se cobró de menos). Después se registra con «Registrar pago»: si lo paga el cliente a la salida, con su voucher; si lo repone el anfitrión, en efectivo con su nombre en la nota.</span>
+                        <label style="font-size:12.5px; display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:2px solid #ff7918; border-radius:8px; background:#fff7ef; color:#1a1a1a; cursor:pointer;">
+                            <input type="checkbox" name="leave_balance" value="1" @checked(old('leave_balance')) style="flex:0 0 auto; width:20px; height:20px; margin:0; accent-color:#ff7918; cursor:pointer;">
+                            <span><strong>Dejar el saldo pendiente</strong> (se cobró de menos). Después se registra con «Registrar pago»: si lo paga el cliente a la salida, con su voucher; si lo repone el anfitrión, en efectivo con su nombre en la nota.</span>
                         </label>
                         <button type="submit" class="col-btn">Guardar corrección</button>
                     </form>
