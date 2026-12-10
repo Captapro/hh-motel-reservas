@@ -402,6 +402,49 @@ class RoomAseoReactivationTest extends TestCase
             ->assertOk()->assertSeeInOrder(['ocupadas', 'Ocupadas', 'Próximas a llegar', 'GO 102', 'Urgente', 'En aseo', 'Por revisar']);
     }
 
+    public function test_host_round_at_shift_start_shows_rooms_previous_shift_and_pending_notes(): void
+    {
+        foreach (['2026_09_25_231158_add_user_id_to_staff_shift_logs_table.php', '2026_10_29_120000_create_shift_handovers_tables.php',
+            '2026_08_19_090001_create_products_table.php', '2026_08_19_150001_add_inventory_to_products_table.php', '2026_09_11_100000_create_cash_movements_table.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        \Illuminate\Support\Facades\Schema::table('operational_settings', fn ($t) => $t->boolean('inspect_heaters')->default(false));
+        $this->room->update(['operational_status' => 'activa']);
+        $cat = $this->room->room_category_id;
+        $second = Room::create(['room_category_id' => $cat, 'name' => 'GO 102', 'operational_status' => 'activa']);
+        Room::create(['room_category_id' => $cat, 'name' => 'GO 103', 'operational_status' => 'aseo']);
+
+        // Turno anterior: revisó la GO 101 con una falla y dejó una novedad pendiente.
+        $before = User::factory()->create(['role' => 'recepcion', 'name' => 'Pedro Anterior']);
+        $prevLog = \App\Models\StaffShiftLog::create(['user_id' => $before->id, 'started_at' => now()->subHours(9), 'ended_at' => now()->subMinutes(30)]);
+        \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Pedro Anterior', 'checklist' => ['luces' => 'falla'],
+            'needs_maintenance' => true, 'notes' => 'Ampolleta del baño'])->forceFill(['created_at' => now()->subHours(2)])->save();
+        \App\Models\ShiftNote::create(['user_id' => $before->id, 'category' => 'Playroom', 'body' => 'Falta control de la tele en la GO 102', 'pending' => true, 'created_at' => now()->subHour()]);
+
+        // La estufa no se pide fuera de temporada.
+        $this->assertArrayNotHasKey('estufa', \App\Models\RoomInspection::activeItems());
+
+        $host = User::factory()->create(['role' => 'recepcion', 'name' => 'Ana Nueva']);
+        $this->actingAs($host)->get(route('shift.receive'))->assertOk()
+            ->assertSee('Estado de los Playrooms')->assertSee('Sucias o en aseo · 1')->assertSee('GO 103')
+            ->assertSee('Lo que dejó el turno anterior · Pedro Anterior')->assertSee('Ampolleta del baño')
+            ->assertSee('Falta control de la tele en la GO 102')->assertSee('rooms_confirmed', false);
+
+        // Recibió: el aviso de la ronda queda arriba hasta revisar las listas desde que empezó su turno.
+        $log = \App\Models\StaffShiftLog::create(['user_id' => $host->id, 'started_at' => now()->subMinutes(10)]);
+        \App\Models\ShiftHandover::create(['user_id' => $host->id, 'staff_shift_log_id' => $log->id, 'kind' => 'recibir', 'expected_cash' => 0, 'counted_cash' => 0]);
+        $service = app(\App\Services\Shifts\ShiftRoundService::class);
+        $this->assertSame(['done' => 0, 'total' => 2], $service->progress($log));
+        $this->get(route('shift_round.index'))->assertOk()->assertSee('revisadas en tu turno')->assertSee('Resuelta')
+            ->assertSee('Lo que dejó el turno anterior · Pedro Anterior');
+
+        // Administración vuelve a pedir la estufa en invierno.
+        $this->actingAs(User::factory()->create(['role' => 'administrador']))
+            ->post(route('shift_round.heaters'), ['on' => 1])->assertRedirect();
+        $this->assertArrayHasKey('estufa', \App\Models\RoomInspection::activeItems());
+        $this->actingAs($host)->post(route('shift_round.heaters'), ['on' => 0])->assertForbidden();
+    }
+
     public function test_round_shows_inspection_detail_with_failures_notes_and_photos(): void
     {
         $insp = \App\Models\RoomInspection::create([

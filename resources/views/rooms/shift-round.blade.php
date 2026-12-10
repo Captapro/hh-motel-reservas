@@ -51,7 +51,15 @@
 @include('partials.navbar')
 <div class="page-inner">
     <h1 class="rd-title">Ronda de turno</h1>
-    <p class="rd-lead">Recorre cada Playroom lista y deja la pauta de inspección al día.</p>
+    <p class="rd-lead">Al empezar tu turno: confirma ocupadas, sucias o en aseo y limpias; recorre cada Playroom lista y deja la pauta al día (si le falta algo, márcalo como falla y queda en Mantención); revisa lo que dejó el turno anterior y resuelve las novedades pendientes.</p>
+    @if (auth()->user()?->isAdministrador())
+        <form method="POST" action="{{ route('shift_round.heaters') }}" style="margin:0 0 12px;font-size:13px;color:#4b5563;">
+            @csrf
+            <input type="hidden" name="on" value="{{ $heatersOn ? 0 : 1 }}">
+            Estufa en la pauta: <b>{{ $heatersOn ? 'se revisa (invierno)' : 'no se revisa (fuera de temporada)' }}</b>
+            <button type="submit" style="margin-left:6px;border:1px solid #d1d5db;background:#fff;border-radius:7px;padding:4px 10px;font-size:12.5px;cursor:pointer;">{{ $heatersOn ? 'Quitar estufa' : 'Volver a revisar estufa' }}</button>
+        </form>
+    @endif
 
     @if (session('status'))
         <div class="rd-banner">{{ session('status') }}</div>
@@ -59,13 +67,15 @@
 
     <div class="rd-stats">
         <div class="rd-stat"><b>{{ $occupied->count() }}</b><span>ocupadas</span></div>
-        <div class="rd-stat"><b>{{ $done->count() }} de {{ $total }}</b><span>revisadas hoy</span></div>
+        <div class="rd-stat"><b>{{ $done->count() }} de {{ $total }}</b><span>{{ $perShift ? 'revisadas en tu turno' : 'revisadas hoy' }}</span></div>
         <div class="rd-stat"><b>{{ $pendingTotal }}</b><span>por revisar</span></div>
         <div class="rd-stat"><b>{{ $aseo->count() }}</b><span>en aseo</span></div>
     </div>
     <div class="rd-bar"><i style="width:{{ $total > 0 ? round($done->count() / $total * 100) : 0 }}%;"></i></div>
 
     <a class="rd-scan" href="{{ route('shift_round.scan') }}?ronda=1">Escanear QR del Playroom</a>
+    <div style="height:12px;"></div>
+    @include('shifts._previous-shift', ['previous' => $previous, 'openNotes' => $openNotes, 'resolvable' => true])
 
     <section class="mod mod-blue">
         <div class="mod-h"><span>Ocupadas</span><b>{{ $occupied->count() }}</b></div>
@@ -161,12 +171,12 @@
 
     @if ($done->isNotEmpty())
         <section class="mod">
-            <div class="mod-h"><span>Ya revisadas hoy</span><b>{{ $done->count() }}</b></div>
+            <div class="mod-h"><span>{{ $perShift ? 'Ya revisadas en tu turno' : 'Ya revisadas hoy' }}</span><b>{{ $done->count() }}</b></div>
             <div class="mod-b rd-grid">
         @foreach ($done as $room)
             @php
                 $insp = $room->latestInspection;
-                $labels = \App\Models\RoomInspection::ITEMS;
+                $labels = \App\Models\RoomInspection::activeItems();
                 $check = $insp->checklist ?? [];
                 $fails = collect($labels)->filter(fn ($l, $k) => ($check[$k] ?? 'ok') === 'falla')->values();
                 $failFurniture = $room->furniture->filter(fn ($f) => ($check['furniture'][$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name)->values();

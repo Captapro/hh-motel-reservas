@@ -89,6 +89,14 @@
                 @foreach ($h->details['explicaciones'] ?? [] as $what => $text)
                     <div style="font-size:13.5px; margin-top:4px; color:#ffd2d2;">Explicación ({{ $what }}): “{{ $text }}”</div>
                 @endforeach
+                @if (isset($h->details['ronda']))
+                    @php $rd = $h->details['ronda']; @endphp
+                    <div style="font-size:13.5px; margin-top:4px; color:{{ ($rd['revisadas'] ?? 0) === 0 ? '#e88a9a' : '#ccc' }};">Ronda: revisó {{ $rd['revisadas'] ?? 0 }} Playrooms (había {{ $rd['listas'] ?? 0 }} listas al entregar){{ ($rd['revisadas'] ?? 0) === 0 ? ' · no hizo la ronda' : '' }}</div>
+                @endif
+                @if (array_key_exists('playrooms_confirmados', (array) $h->details))
+                    @php $pl = $h->details['playrooms'] ?? []; @endphp
+                    <div style="font-size:13.5px; margin-top:4px; color:#ccc;">Recibió: {{ count($pl['occupied'] ?? []) }} ocupadas · {{ count($pl['aseo'] ?? []) }} sucias o en aseo · {{ count($pl['ready'] ?? []) }} limpias{{ count($pl['failure'] ?? []) ? ' · '.count($pl['failure']).' con falla' : '' }} · {{ count($pl['out'] ?? []) }} fuera de servicio{{ $h->details['playrooms_confirmados'] ? ' · confirmado ✓' : '' }}</div>
+                @endif
                 @if ($h->notes)
                     <div style="font-size:13.5px; margin-top:4px; color:#ccc;">Nota: “{{ $h->notes }}”</div>
                 @endif

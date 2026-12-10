@@ -16,9 +16,12 @@ use Illuminate\View\View;
  */
 class ShiftRoundController extends Controller
 {
-    public function index(RoomBoardService $board): View
+    public function index(RoomBoardService $board, \App\Services\Shifts\ShiftRoundService $round): View
     {
-        $today = now('America/Santiago')->startOfDay();
+        // El anfitrión cuenta su ronda desde que empezó SU turno (cada turno la hace de nuevo).
+        $user = auth()->user();
+        $today = \App\Services\Shifts\ShiftRoundService::since($user);
+        $perShift = (bool) rescue(fn () => $user?->isRecepcion() && $user->openShiftLog(), false, false);
 
         // Solo las libres y listas admiten levantamiento: las demás se muestran
         // aparte, sin acción, para saber en qué está cada Playroom.
@@ -41,7 +44,21 @@ class ShiftRoundController extends Controller
             'aseo' => $groups['aseo']->sortBy($byArrival)->values(),
             'occupied' => $groups['occupied'],
             'out' => $groups['out'],
+            'perShift' => $perShift,
+            'previous' => rescue(fn () => $round->previousShift($user), null, false),
+            'openNotes' => rescue(fn () => $round->openNotes(), collect(), false),
+            'heatersOn' => (bool) (\App\Models\OperationalSetting::query()->value('inspect_heaters') ?? false),
         ]);
+    }
+
+    /** Estufas en la pauta: solo en invierno (lo cambia administración). */
+    public function heaters(\Illuminate\Http\Request $request): \Illuminate\Http\RedirectResponse
+    {
+        $on = $request->boolean('on');
+        \App\Models\OperationalSetting::current()->update(['inspect_heaters' => $on]);
+        \App\Models\AuditLog::record($request->user()->id, 'ronda.estufas', 'OperationalSetting', 1, null, ['inspect_heaters' => $on]);
+
+        return back()->with('status', $on ? 'La pauta vuelve a pedir revisar la estufa.' : 'La estufa ya no se pide en la pauta (fuera de temporada).');
     }
 
     /**

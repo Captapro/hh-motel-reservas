@@ -36,6 +36,30 @@ class RoomInspection extends Model
         'reponer_aseo' => 'Reponer artículos de aseo',
     ];
 
+    /** Ítems de temporada: solo se piden en la pauta si su interruptor está encendido. */
+    public const SEASONAL = ['estufa' => 'inspect_heaters'];
+
+    /**
+     * Ítems que se piden hoy en la pauta (sin los de temporada apagados, como la estufa
+     * fuera del invierno). El apagado queda guardado como «no_aplica».
+     *
+     * @return array<string, string>
+     */
+    public static function activeItems(): array
+    {
+        try {
+            $settings = OperationalSetting::query()->first();
+        } catch (\Illuminate\Database\QueryException) {
+            $settings = null;
+        }
+
+        return array_filter(self::ITEMS, function ($label, $key) use ($settings) {
+            $flag = self::SEASONAL[$key] ?? null;
+
+            return ! $flag || (bool) ($settings?->{$flag} ?? false);
+        }, ARRAY_FILTER_USE_BOTH);
+    }
+
     protected function casts(): array
     {
         return [

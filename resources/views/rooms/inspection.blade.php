@@ -103,7 +103,7 @@
         <div class="section-title">Revisión del Playroom</div>
 
         <div class="checklist">
-            @foreach (\App\Models\RoomInspection::ITEMS as $key => $label)
+            @foreach (\App\Models\RoomInspection::activeItems() as $key => $label)
                 @php $old = old('checklist.'.$key); @endphp
                 <div class="check-row">
                     <span>{{ $label }}</span>

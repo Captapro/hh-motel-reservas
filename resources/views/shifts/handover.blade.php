@@ -69,10 +69,39 @@
             <div class="errors">⛔ Algo no cuadra. Revisa cada punto de la derecha: arréglalo (recuenta, anota el cobro o la venta que falta) o explica qué pasó para poder {{ $kind === 'recibir' ? 'aceptar' : 'entregar' }} el turno.</div>
         @endif
 
+        @if ($kind === 'recibir' && isset($openNotes))
+            @include('shifts._previous-shift', ['previous' => $previous ?? null, 'openNotes' => $openNotes, 'resolvable' => false])
+        @endif
+
         <form method="POST" action="{{ route('shift.store', $kind) }}" id="handover-form">
             @csrf
             <div class="layout">
                 <div>
+                    @if ($kind === 'recibir' && ! empty($roomStates))
+                        @php
+                            $stateLabels = [
+                                'occupied' => ['Ocupadas', '#2563eb'],
+                                'aseo' => ['Sucias o en aseo', '#d97706'],
+                                'ready' => ['Limpias y activas', '#15803d'],
+                                'failure' => ['Listas con falla anotada', '#b45309'],
+                                'out' => ['Mantención / fuera de servicio', '#6b7280'],
+                            ];
+                        @endphp
+                        <h2 style="margin-top:6px;">Estado de los Playrooms</h2>
+                        <p class="hint" style="margin:0 0 8px;">Revisa que coincida con lo que ves. Si a una le falta algo, déjala anotada en la ronda o en Mantención.</p>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-bottom:10px;">
+                            @foreach ($stateLabels as $key => [$label, $color])
+                                <div style="background:#fff;color:#1f2937;border:1px solid #e5e7eb;border-left:4px solid {{ $color }};border-radius:9px;padding:9px 11px;">
+                                    <div style="font-size:12px;font-weight:800;text-transform:uppercase;color:{{ $color }};">{{ $label }} · {{ $roomStates[$key]->count() }}</div>
+                                    <div style="font-size:13px;margin-top:3px;line-height:1.45;">{{ $roomStates[$key]->pluck('name')->implode(', ') ?: '—' }}</div>
+                                </div>
+                            @endforeach
+                        </div>
+                        <label class="accept" style="margin-top:4px;margin-bottom:16px;">
+                            <input type="checkbox" name="rooms_confirmed" value="1" required>
+                            <span>Revisé el estado de los Playrooms y lo que dejó el turno anterior.</span>
+                        </label>
+                    @endif
                     <h2 style="margin-top:6px;">Productos</h2>
                     @if ($products->isNotEmpty())
                         <p class="hint" style="margin:0 0 8px;">Escribe cuántas unidades hay de cada uno, contándolas. Si no queda ninguna, pon 0.</p>

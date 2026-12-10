@@ -107,6 +107,12 @@
             <a href="{{ route('shift.deliver') }}" style="color:#fff; font-weight:800; text-decoration:underline;">Entregar turno ahora</a>
         </div>
     @endif
+    @if (! empty($shiftRound) && ! request()->routeIs('shift_round.*'))
+        <div class="hh-shift-pending" style="background:#1d4ed8;color:#fff;">
+            🧭 Te falta la ronda de tu turno: llevas {{ $shiftRound['done'] }} de {{ $shiftRound['total'] }} Playrooms listas revisadas. Revisa también lo que dejó el turno anterior y las novedades pendientes.
+            <a href="{{ route('shift_round.index') }}" style="color:#fff;font-weight:800;text-decoration:underline;">Ir a la ronda</a>
+        </div>
+    @endif
     @if (! empty($shiftReceivePending))
         <div class="hh-shift-pending">⚠ Te falta recibir el turno (contar caja y productos). <a href="{{ route('shift.receive') }}">Recibir turno ahora</a></div>
     @endif

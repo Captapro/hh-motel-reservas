@@ -298,6 +298,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::delete('/mucamas/aseos/{cleaning}', [MucamaActivityController::class, 'destroyCleaning'])->name('mucamas.cleanings.destroy');
     Route::get('/ronda-de-turno', [ShiftRoundController::class, 'index'])->name('shift_round.index');
     Route::get('/ronda-de-turno/escanear', [ShiftRoundController::class, 'scan'])->name('shift_round.scan');
+    Route::post('/ronda-de-turno/estufas', [ShiftRoundController::class, 'heaters'])->middleware('role:administrador')->name('shift_round.heaters');
     Route::get('/mantencion', [RoomInspectionController::class, 'panel'])->name('rooms.inspections.panel');
     Route::post('/mantencion/{inspection}/corregido', [RoomInspectionController::class, 'resolve'])->whereNumber('inspection')->name('rooms.inspections.resolve');
     Route::post('/mantencion/descartar-sin-detalle', [RoomInspectionController::class, 'dismissEmpty'])->middleware('role:soporte')->name('rooms.inspections.dismiss_empty');

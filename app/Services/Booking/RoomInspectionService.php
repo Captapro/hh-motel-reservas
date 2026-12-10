@@ -19,11 +19,13 @@ class RoomInspectionService
     public function submit(Request $request, Room $room, array $validated, string $inspectedBy): RoomInspection
     {
         $itemKeys = array_keys(RoomInspection::ITEMS);
+        $active = RoomInspection::activeItems();
 
         // Un ítem que no llegó marcado queda "sin_revisar": ya NO cuenta como falla (antes
         // una ronda con ítems sin marcar dejaba el Playroom completo en Mantención sin motivo).
+        // Los de temporada apagados (estufa fuera del invierno) quedan «no_aplica».
         $checklist = collect($itemKeys)->mapWithKeys(
-            fn (string $key) => [$key => $validated['checklist'][$key] ?? 'sin_revisar']
+            fn (string $key) => [$key => isset($active[$key]) ? ($validated['checklist'][$key] ?? 'sin_revisar') : 'no_aplica']
         )->all();
         $checklist['furniture'] = collect($room->furniture)->mapWithKeys(fn ($item) => [
             (string) $item->id => $validated['checklist']['furniture'][$item->id] ?? 'sin_revisar',
@@ -71,7 +73,7 @@ class RoomInspectionService
      */
     public function validationRules(): array
     {
-        $itemKeys = array_keys(RoomInspection::ITEMS);
+        $itemKeys = array_keys(RoomInspection::activeItems());
 
         // "checklist.*" no alcanza -- también matchea "checklist.furniture"
         // (que es un array de ítems, no "ok"/"falla") y esa fila siempre

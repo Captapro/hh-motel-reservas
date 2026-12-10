@@ -50,11 +50,25 @@ class ShiftHandoverController extends Controller
 
     private function form(string $kind): View
     {
+        // Al recibir: en qué estado quedan los Playrooms y lo que dejó el turno anterior.
+        $round = $kind === 'recibir' ? $this->roundData() : [];
+
         return view('shifts.handover', [
             'kind' => $kind,
             'products' => $this->handovers->countableProducts(),
             'countCash' => ShiftHandoverService::cashReady(),
-        ]);
+        ] + $round);
+    }
+
+    /** @return array{roomStates: ?array, previous: ?array, openNotes: \Illuminate\Support\Collection} */
+    private function roundData(): array
+    {
+        $service = app(\App\Services\Shifts\ShiftRoundService::class);
+        try {
+            return ['roomStates' => $service->roomStates(), 'previous' => $service->previousShift(auth()->user()), 'openNotes' => $service->openNotes()];
+        } catch (\Illuminate\Database\QueryException) {
+            return ['roomStates' => null, 'previous' => null, 'openNotes' => collect()];
+        }
     }
 
     /** Hay gente en la entrada: atiende primero y cuenta después (queda el aviso arriba). */
@@ -105,6 +119,9 @@ class ShiftHandoverController extends Controller
             $machine,
         );
 
+        // Queda guardado con qué Playrooms recibió el turno, y al entregar cuánto de la ronda hizo.
+        $this->recordRound($request, $kind, $handover);
+
         $summary = $handover->has_differences
             ? 'Quedó registrado con diferencias y tu explicación; se avisó al administrador.'
             : 'Todo cuadró.';
@@ -124,6 +141,30 @@ class ShiftHandoverController extends Controller
         $request->session()->forget('shift_receive_later');
 
         return redirect()->route($request->user()->homeRoute())->with('status', 'Turno recibido. '.$summary);
+    }
+
+    private function recordRound(Request $request, string $kind, ShiftHandover $handover): void
+    {
+        try {
+            $service = app(\App\Services\Shifts\ShiftRoundService::class);
+            $extra = [];
+            if ($kind === 'recibir') {
+                $states = $service->roomStates();
+                $extra['playrooms'] = collect($states)->map(fn ($rooms) => $rooms->pluck('name')->values()->all())->all();
+                $extra['playrooms_confirmados'] = $request->boolean('rooms_confirmed');
+            } elseif ($log = $request->user()->openShiftLog()) {
+                $free = $service->roomStates();
+                $listas = $free['ready']->merge($free['failure']);
+                $extra['ronda'] = [
+                    'revisadas' => \App\Models\RoomInspection::where('created_at', '>=', $log->started_at)->distinct()->count('room_id'),
+                    'listas' => $listas->count(),
+                ];
+            }
+            if ($extra) {
+                $handover->update(['details' => array_merge((array) $handover->details, $extra)]);
+            }
+        } catch (\Illuminate\Database\QueryException) {
+        }
     }
 
     /** Desde aquí se marcan los turnos cerrados sin entregar (antes no se cerraba la sesión). */

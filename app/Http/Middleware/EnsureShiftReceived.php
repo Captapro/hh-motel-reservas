@@ -25,6 +25,7 @@ class EnsureShiftReceived
     {
         view()->share('shiftReceivePending', false);
         view()->share('shiftClosing', null);
+        view()->share('shiftRound', null);
         $user = $request->user();
         $route = $request->route();
 
@@ -65,6 +66,17 @@ class EnsureShiftReceived
             view()->share('shiftReceivePending', true);
 
             return $next($request);
+        }
+
+        // Turno recibido: aviso fijo arriba hasta que termine la ronda de este turno.
+        if ($received && ! $request->expectsJson()) {
+            try {
+                $progress = app(\App\Services\Shifts\ShiftRoundService::class)->progress($log);
+                if ($progress && $progress['total'] > 0 && $progress['done'] < $progress['total']) {
+                    view()->share('shiftRound', $progress);
+                }
+            } catch (\Illuminate\Database\QueryException) {
+            }
         }
 
         if (! $received) {
