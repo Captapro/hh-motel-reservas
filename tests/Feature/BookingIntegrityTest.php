@@ -1687,6 +1687,35 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame('nuevo', $fresh->segment()['type']);
     }
 
+    public function test_analytics_segment_counts_in_bulk_match_each_customer_segment(): void
+    {
+        foreach (['2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $known = Customer::create(['name' => 'Ya Venía', 'phone_e164' => '+56955555511', 'rut' => '12345678-5', 'document_type' => 'rut']);
+        $regular = Customer::create(['name' => 'Frecuente', 'phone_e164' => '+56955555513']);
+        $saleId = DB::table('historical_sales')->insertGetId(['source' => 'resumen-junio', 'source_row' => 1, 'sold_on' => '2026-06-12', 'sale_type' => 'ALOJAMIENTO', 'amount_main' => 30000]);
+        DB::table('historical_guests')->insert(['historical_sale_id' => $saleId, 'name' => 'Ya Venía', 'document' => Rut::normalize('12.345.678-5'), 'document_kind' => 'rut', 'is_holder' => true]);
+
+        $today = now();
+        $this->travelTo(Carbon::parse('2026-03-01 09:00'));
+        $this->booking(['customer' => $known, 'starts_at' => Carbon::parse('2026-08-03 12:00')]);
+        foreach (['2026-09-07', '2026-09-21', '2026-10-05', '2026-10-19'] as $day) {
+            $this->booking(['customer' => $regular, 'starts_at' => Carbon::parse($day.' 12:00')]);
+        }
+        $this->booking(['starts_at' => Carbon::parse('2026-08-10 12:00')]); // el cliente base: 1 estadía
+        $this->travelTo(Carbon::parse('2026-10-25 12:00'));
+
+        $expected = ['nuevo' => 0, 'frecuente' => 0, 'ocasional' => 0, 'esporadico' => 0];
+        foreach (Customer::all() as $customer) {
+            $expected[$customer->segment()['type']]++;
+        }
+        $segments = new \ReflectionMethod(AnalyticsController::class, 'segments');
+        $this->assertSame($expected, $segments->invoke(new AnalyticsController));
+        $this->assertGreaterThan(1, count(array_filter($expected)), 'el ejemplo debe cubrir más de un segmento');
+        $this->travelTo($today);
+    }
+
     public function test_customer_behavior_page_counts_new_returning_and_at_risk_clients(): void
     {
         foreach (['2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {

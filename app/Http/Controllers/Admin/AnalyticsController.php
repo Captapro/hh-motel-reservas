@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Customer;
+use App\Models\CustomerSegmentRule;
 use App\Models\HistoricalSale;
 use App\Models\PaymentMethod;
 use App\Models\RoomCategory;
@@ -12,17 +13,23 @@ use App\Models\UpsellImpression;
 use App\Models\UpsellOffer;
 use App\Services\Analyst\HistoricalDataService;
 use App\Services\Customers\UnifiedCustomerData;
+use App\Services\Historical\HistoricalCustomerAnalysis;
 use App\Services\Marketing\Attribution;
 use App\Support\Rut;
 use App\Support\SalesProjection;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AnalyticsController extends Controller
 {
+    /** Segmentos y clientes que repiten: cálculos pesados que se guardan este tiempo. */
+    private const SLOW_BLOCK_SECONDS = 600;
+
     /**
      * Todo el dashboard responde a UNA barra de filtros: rango de fechas
      * (preset o desde/hasta), métrica (reservas o venta) y categoría. Cada
@@ -429,7 +436,7 @@ class AnalyticsController extends Controller
 
         // Meses antes del sistema: se completan con la planilla histórica cargada (solo sin
         // filtro de categoría; la planilla no trae las categorías de hoy). Antes salían en $0.
-        $planilla = $categoryId ? collect() : app(HistoricalDataService::class)->monthsForHistory()
+        $planilla = $categoryId ? collect() : Cache::remember('analytics.planilla_months', self::SLOW_BLOCK_SECONDS, fn () => app(HistoricalDataService::class)->monthsForHistory())
             ->keyBy(fn (array $m) => $m['month']->format('Y-m'));
 
         $monthly = collect();
@@ -900,6 +907,11 @@ class AnalyticsController extends Controller
      */
     private function returning(Carbon $start, Carbon $end): array
     {
+        return Cache::remember('analytics.returning.'.$start->toDateString().'.'.$end->toDateString(), self::SLOW_BLOCK_SECONDS, fn () => $this->computeReturning($start, $end));
+    }
+
+    private function computeReturning(Carbon $start, Carbon $end): array
+    {
         ['visits' => $visits] = app(UnifiedCustomerData::class)->load();
         $startDay = $start->toDateString();
         $endDay = $end->toDateString();
@@ -910,13 +922,42 @@ class AnalyticsController extends Controller
         return ['people' => $people->count(), 'back' => $back, 'pct' => $people->count() ? (int) round($back / $people->count() * 100) : 0];
     }
 
+    /**
+     * Cuántos clientes hay de cada segmento. Misma regla que Customer::segment(), pero con todo
+     * cargado de una vez (antes era una consulta por cliente: Analytics tardaba 11–14 s, 10-dic)
+     * y guardado unos minutos, porque no cambia de un minuto a otro.
+     */
     private function segments(): array
     {
-        $counts = ['nuevo' => 0, 'frecuente' => 0, 'ocasional' => 0, 'esporadico' => 0];
-        Customer::query()->get()->each(function (Customer $customer) use (&$counts) {
-            $counts[$customer->segment()['type']]++;
-        });
+        return Cache::remember('analytics.segments', self::SLOW_BLOCK_SECONDS, function () {
+            $counts = ['nuevo' => 0, 'frecuente' => 0, 'ocasional' => 0, 'esporadico' => 0];
+            $rules = CustomerSegmentRule::orderByDesc('stars')->orderByDesc('minimum_stays')->get();
+            $staysByCustomer = Booking::query()->whereNotNull('customer_id')
+                ->whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA'])
+                ->where('starts_at', '<=', now())
+                ->orderBy('starts_at')
+                ->get(['customer_id', 'starts_at'])
+                ->groupBy('customer_id')
+                ->map(fn (Collection $rows) => $rows->pluck('starts_at')->values());
+            $customers = Customer::query()->get(['id', 'rut']);
 
-        return $counts;
+            $planilla = collect();
+            if (Schema::hasTable('historical_guests')) {
+                $ruts = $customers->pluck('rut')->filter()->unique()->values();
+                foreach ($ruts->chunk(500) as $chunk) {
+                    $planilla = $planilla->union(app(HistoricalCustomerAnalysis::class)->visitDates($chunk->all()));
+                }
+            }
+
+            foreach ($customers as $customer) {
+                $stays = $staysByCustomer->get($customer->id) ?? collect();
+                if (filled($customer->rut)) {
+                    $stays = Customer::mergePlanillaVisits($stays, $planilla->get(Rut::normalize((string) $customer->rut)) ?? collect());
+                }
+                $counts[Customer::classifyStays($stays, $rules)['type']]++;
+            }
+
+            return $counts;
+        });
     }
 }

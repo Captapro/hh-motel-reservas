@@ -150,6 +150,19 @@ class Customer extends Model
             ->pluck('starts_at');
         $stays = $this->withPlanillaVisits($stays);
 
+        return self::classifyStays($stays, CustomerSegmentRule::orderByDesc('stars')->orderByDesc('minimum_stays')->get());
+    }
+
+    /**
+     * Segmento a partir de las estadías ya cargadas (sistema + planilla, ordenadas) y de las
+     * reglas (ordenadas por estrellas y mínimo de estadías). Lo usa segment() por cliente y
+     * Analytics para clasificar a todos de una vez sin una consulta por cliente.
+     *
+     * @param  Collection<int, Carbon>  $stays
+     * @param  Collection<int, CustomerSegmentRule>  $rules
+     */
+    public static function classifyStays(Collection $stays, Collection $rules): array
+    {
         $total = $stays->count();
 
         if ($total <= 1) {
@@ -157,7 +170,7 @@ class Customer extends Model
             // 'stars'/'window_days'/'window_visits' acá, y la tabla de
             // clientes tira "Undefined array key stars" apenas hay un
             // cliente nuevo real (0 o 1 estadía, el caso más común).
-            $nuevo = CustomerSegmentRule::where('segment', 'nuevo')->first();
+            $nuevo = $rules->firstWhere('segment', 'nuevo');
 
             return [
                 'type' => 'nuevo', 'label' => $nuevo->label ?? 'Cliente nuevo', 'total_stays' => $total,
@@ -171,7 +184,6 @@ class Customer extends Model
         $spanDays = $stays->first()->diffInDays($lastVisit);
         $avgInterval = (int) round($spanDays / ($total - 1));
 
-        $rules = CustomerSegmentRule::orderByDesc('stars')->orderByDesc('minimum_stays')->get();
         // "nuevo" y "esporadico" no entran a esta comparación por umbral: nuevo
         // ya se resolvió arriba (total<=1) y no debería volver a matchear acá
         // (con minimum_stays=0 matchea SIEMPRE, dejando "esporadico" inalcanzable
@@ -229,7 +241,12 @@ class Customer extends Model
         if (! app('hh.has_planilla')) {
             return $stays;
         }
-        $old = app(HistoricalCustomerAnalysis::class)->visitDates([$this->rut])->first() ?? collect();
+        return self::mergePlanillaVisits($stays, app(HistoricalCustomerAnalysis::class)->visitDates([$this->rut])->first() ?? collect());
+    }
+
+    /** Une las estadías del sistema con los días de la planilla, sin repetir un día que ya está. */
+    public static function mergePlanillaVisits(Collection $stays, Collection $old): Collection
+    {
         if ($old->isEmpty()) {
             return $stays;
         }
