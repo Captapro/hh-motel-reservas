@@ -45,10 +45,11 @@
             <label class="pick" for="rep-photos">📷 Agregar fotos (opcional)</label>
             <input id="rep-photos" type="file" accept="image/*" multiple style="display:none;">
             <div class="thumbs" id="rep-thumbs"></div>
-            <div class="hint">Hasta 5 fotos. Después escanea el QR para terminar.</div>
+            <div class="hint">Hasta 5 fotos. Cuando estés lista, toca el botón de abajo y escanea el QR.</div>
         </div>
+        <button type="button" id="start-scan" style="width:100%;background:#ff7918;color:#fff;border:0;border-radius:12px;padding:15px;font-size:16px;font-weight:800;cursor:pointer;margin-bottom:12px;">📷 Listo, escanear QR para terminar</button>
     @endif
-    <div class="scan-box">
+    <div class="scan-box" id="scan-box" @if (! empty($withReport)) style="display:none;" @endif>
         <video id="qr-video" autoplay muted playsinline></video>
         <div class="scan-frame"></div>
     </div>
@@ -161,6 +162,22 @@
             }).catch(function () { retry('No se pudo confirmar el escaneo -- prueba de nuevo.'); });
         }
 
+        // Al terminar, la cámara se abre recién cuando ella toca el botón: si no, lee el QR
+        // de la puerta en 2 segundos y no alcanza a escribir la nota ni sacar fotos.
+        const startBtn = document.getElementById('start-scan');
+        if (startBtn) {
+            statusLine.textContent = 'Escribe la nota o agrega fotos si hace falta.';
+            startBtn.addEventListener('click', function () {
+                startBtn.style.display = 'none';
+                document.getElementById('scan-box').style.display = '';
+                statusLine.textContent = 'Pidiendo acceso a la cámara…';
+                startCamera();
+            });
+        } else {
+            startCamera();
+        }
+
+        function startCamera() {
         navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
             .then(function (stream) {
                 video.srcObject = stream;
@@ -172,6 +189,7 @@
                 statusLine.textContent = '';
                 errorsBox.innerHTML = '<div class="errors">No se pudo abrir la cámara (' + (err.message || err.name || 'permiso denegado') + '). Revisa el permiso de cámara del navegador. </div>';
             });
+        }
 
         window.addEventListener('pagehide', function () {
             scanning = false;

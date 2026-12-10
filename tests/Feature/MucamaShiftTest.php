@@ -117,6 +117,19 @@ class MucamaShiftTest extends TestCase
         $this->assertNotNull(Room::find($room->id));
     }
 
+    public function test_finishing_waits_for_the_button_so_there_is_time_for_notes_and_photos(): void
+    {
+        $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
+        $cat = \App\Models\RoomCategory::create(['name' => 'T', 'slug' => 't', 'description' => '', 'capacity' => 2]);
+        $room = Room::create(['room_category_id' => $cat->id, 'name' => '301']);
+        $this->withSession(['mucama_staff_id' => $mucama->id]);
+
+        $this->get(route('mucamas.work.scan', [$room, 'terminar']))->assertOk()
+            ->assertSee('Nota para recepción')->assertSee('Listo, escanear QR para terminar');
+        $this->get(route('mucamas.work.scan', [$room, 'empezar']))->assertOk()
+            ->assertDontSee('Listo, escanear QR para terminar');
+    }
+
     public function test_start_and_finish_cleaning_require_scanning_the_door_qr(): void
     {
         $mucama = Staff::create(['name' => 'Ana', 'role' => 'Mucama', 'is_active' => true]);
