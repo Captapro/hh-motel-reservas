@@ -42,6 +42,20 @@
         table.log-table td { padding:8px 10px 8px 0; border-top:1px solid #292929; }
         table.log-table td.open { color:#1a7a4c; font-weight:700; }
         .route-trail { margin-top:8px; font-size:11.5px; color:#8fbfff; }
+        /* Lista de lo que hizo hoy cada mucama, dentro de su tarjeta. */
+        .day-list { margin-top:12px; border-top:1px solid #e5e7eb; padding-top:10px; }
+        .day-list .dl-head { display:flex; justify-content:space-between; gap:10px; font-size:12px; font-weight:700; color:#374151; text-transform:uppercase; letter-spacing:.03em; margin-bottom:6px; }
+        .day-list .dl-head span { color:#6b7280; font-weight:600; text-transform:none; letter-spacing:0; }
+        .day-list table { width:100%; border-collapse:collapse; font-size:12.5px; }
+        .day-list th { text-align:left; font-size:10.5px; color:#6b7280; font-weight:600; text-transform:uppercase; padding:0 8px 4px 0; }
+        .day-list td { padding:5px 8px 5px 0; border-top:1px solid #f0f0f0; color:#1f2937; vertical-align:top; }
+        .day-list td.num { white-space:nowrap; }
+        .day-list .ok { color:#15803d; font-weight:700; white-space:nowrap; }
+        .day-list .wip { color:#c2410c; font-weight:700; white-space:nowrap; }
+        .day-list .rev { color:#1d4ed8; font-weight:700; white-space:nowrap; }
+        .day-list .slow { color:#dc2626; font-weight:700; }
+        .day-list details { margin-top:6px; font-size:11.5px; color:#6b7280; }
+        .day-list details summary { cursor:pointer; color:#2563eb; }
         .toast-wrap { position:fixed; top:16px; right:16px; z-index:50; display:flex; flex-direction:column; gap:8px; }
         .toast { background:#1c2f1c; border:1px solid #2e5a2e; color:#8fe0ad; padding:12px 16px; border-radius:9px; font-size:13.5px; box-shadow:0 6px 18px #0006; animation:hh-toast-in .2s ease; max-width:280px; }
         @keyframes hh-toast-in { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
@@ -100,9 +114,46 @@
             @else
                 <div class="clean-free">Libre · sin aseo abierto</div>
             @endif
-            @php $route = $routesByStaff->get($mucama->id); @endphp
-            @if ($route && $route->isNotEmpty())
-                <div class="route-trail">Historial de hoy: {{ $route->map(fn ($stop) => $stop['room'].' '.$stop['icon'].' '.$stop['label'].' ('.$stop['at'].')')->implode(' → ') }}</div>
+            @php
+                $route = $routesByStaff->get($mucama->id) ?? collect();
+                $mine = $cleanings->filter(fn ($row) => $row['cleaning']->staff_id === $mucama->id)->sortBy(fn ($row) => $row['cleaning']->started_at->timestamp)->values();
+                $doneMine = $mine->filter(fn ($row) => $row['cleaning']->finished_at);
+                $avgMine = $doneMine->isEmpty() ? null : (int) round($doneMine->avg(fn ($row) => $row['cleaning']->minutes()));
+                $reviews = $route->where('label', 'revisión confirmada')->values();
+            @endphp
+            @if ($mine->isNotEmpty() || $reviews->isNotEmpty())
+                <div class="day-list">
+                    <div class="dl-head">Hoy
+                        <span>{{ $doneMine->count() }} {{ $doneMine->count() === 1 ? 'aseo entregado' : 'aseos entregados' }}{{ $avgMine !== null ? ' · promedio '.\App\Support\TimeFormat::minutes($avgMine) : '' }}{{ $reviews->isNotEmpty() ? ' · '.$reviews->count().' '.($reviews->count() === 1 ? 'revisión' : 'revisiones') : '' }}</span>
+                    </div>
+                    @if ($mine->isNotEmpty())
+                        <table>
+                            <thead><tr><th>Playroom</th><th>Inicio</th><th>Término</th><th>Duración</th><th>Estado</th></tr></thead>
+                            <tbody>
+                                @foreach ($mine as $row)
+                                    @php $c = $row['cleaning']; $min = $c->finished_at ? $c->minutes() : (int) $c->started_at->diffInMinutes(now()); @endphp
+                                    <tr>
+                                        <td><strong>{{ $c->room->name }}</strong>@if ($c->notes)<div style="font-size:11.5px;color:#6b7280;">📝 {{ $c->notes }}</div>@endif</td>
+                                        <td class="num">{{ $c->started_at->timezone('America/Santiago')->format('H:i') }}</td>
+                                        <td class="num">{{ $c->finished_at ? $c->finished_at->timezone('America/Santiago')->format('H:i') : '—' }}</td>
+                                        <td class="num {{ $min >= $slowMinutes ? 'slow' : '' }}">{{ \App\Support\TimeFormat::minutes($min) }}</td>
+                                        <td>@if ($c->finished_at)<span class="ok">✓ Entregado</span>@else<span class="wip">🧹 En curso</span>@endif</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    @endif
+                    @if ($reviews->isNotEmpty())
+                        <div style="margin-top:6px;font-size:12px;"><span class="rev">✓ Revisiones confirmadas:</span> {{ $reviews->map(fn ($r) => $r['room'].' ('.$r['at'].')')->implode(' · ') }}</div>
+                    @endif
+                    @if ($route->isNotEmpty())
+                        <details><summary>Ver recorrido completo (entradas por QR)</summary>
+                            {{ $route->map(fn ($stop) => $stop['at'].' '.$stop['room'].' '.$stop['icon'].' '.$stop['label'])->implode(' → ') }}
+                        </details>
+                    @endif
+                </div>
+            @elseif ($route->isNotEmpty())
+                <div class="route-trail">Recorrido de hoy: {{ $route->map(fn ($stop) => $stop['room'].' '.$stop['icon'].' '.$stop['label'].' ('.$stop['at'].')')->implode(' → ') }}</div>
             @endif
         </div>
     @empty

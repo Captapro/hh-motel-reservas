@@ -90,7 +90,8 @@ class MucamaShiftTest extends TestCase
         RoomCleaning::create(['room_id' => $room->id, 'staff_id' => $fathy->id, 'started_at' => now()->subHours(1)->subMinutes(30), 'finished_at' => now()->subHour()]);
 
         $this->getJson(route('mucamas.activity.status'))->assertOk()->assertJsonFragment(['name' => 'Fathy']);
-        $this->get(route('mucamas.activity'))->assertOk()->assertSee('Trabajando sin turno iniciado')->assertSee('Qué hizo cada una hoy')->assertSee('MAX 303');
+        $this->get(route('mucamas.activity'))->assertOk()->assertSee('Trabajando sin turno iniciado')->assertSee('Qué hizo cada una hoy')->assertSee('MAX 303')
+            ->assertSee('1 aseo entregado · promedio 30 min')->assertSee('✓ Entregado');
     }
 
     public function test_status_reports_the_open_cleaning_so_the_screen_can_react(): void
