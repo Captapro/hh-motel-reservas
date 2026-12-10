@@ -18,6 +18,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsureShiftReceived
 {
+    /** El turno (StaffShiftLog) con que se trabaja en esta sesión. */
+    public const SESSION_KEY = 'shift_log_id';
+
     public function handle(Request $request, Closure $next): Response
     {
         view()->share('shiftReceivePending', false);
@@ -32,7 +35,19 @@ class EnsureShiftReceived
         }
 
         try {
+            // Si el turno con que se trabajaba en esta sesión se cerró sin entregarlo
+            // (cierre automático a la hora fijada, «Cerrar ahora» del administrador o
+            // el tope de horas), la sesión se cierra: el siguiente entra con su usuario
+            // y recibe su turno. Así el sistema nunca amanece con alguien adentro.
+            $sessionLog = $request->session()->get(self::SESSION_KEY);
+            if ($sessionLog && ! $user->openShiftLog()) {
+                $ended = StaffShiftLog::where('user_id', $user->id)->find($sessionLog)?->ended_at;
+                if ($ended) {
+                    return $this->closeSession($request, $ended);
+                }
+            }
             $log = $user->openShiftLog() ?? StaffShiftLog::create(['user_id' => $user->id, 'started_at' => now()]);
+            $request->session()->put(self::SESSION_KEY, $log->id);
             $received = ShiftHandover::where('staff_shift_log_id', $log->id)->where('kind', 'recibir')->exists();
         } catch (\Illuminate\Database\QueryException $e) {
             // Sin las tablas de turnos (migración pendiente) no se bloquea el trabajo.
@@ -52,5 +67,19 @@ class EnsureShiftReceived
         }
 
         return $next($request);
+    }
+
+    private function closeSession(Request $request, \Carbon\CarbonInterface $ended): Response
+    {
+        $user = $request->user();
+        \App\Models\AuditLog::record($user->id, 'turno.sesion_cerrada', 'User', $user->id, null, ['turno_cerrado' => $ended->toIso8601String()]);
+        \Illuminate\Support\Facades\Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        $message = 'Tu turno se cerró a las '.$ended->copy()->timezone('America/Santiago')->format('H:i').' sin entregarlo. Entra con tu usuario para recibir el turno.';
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message], 401)
+            : redirect()->route('login')->with('status', $message);
     }
 }

@@ -141,4 +141,31 @@ class ShiftHandoverTest extends TestCase
 
         $this->get('/caja-turnos')->assertForbidden();
     }
+
+    public function test_a_shift_closed_without_delivering_logs_the_host_out(): void
+    {
+        $this->login();
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10], 'cash' => 0]);
+        $this->get('/caja')->assertOk();
+
+        // Llega la hora de cierre y el turno se cierra solo, sin que lo entregue.
+        $this->host->shiftLogs()->first()->update(['ended_at' => now()]);
+
+        $this->get('/caja')->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertStringContainsString('sin entregarlo', session('status'));
+
+        $admin = User::factory()->create(['role' => 'administrador']);
+        $this->actingAs($admin)->get('/caja-turnos')->assertOk()->assertSee('Turnos cerrados sin entregar (1');
+    }
+
+    public function test_a_new_login_after_the_close_starts_a_new_shift(): void
+    {
+        $this->host->shiftLogs()->create(['started_at' => now()->subHours(9), 'ended_at' => now()->subHour()]);
+        $this->login();
+
+        $this->get('/caja')->assertRedirect(route('shift.receive'));
+        $this->assertAuthenticated();
+        $this->assertSame(2, $this->host->shiftLogs()->count());
+    }
 }

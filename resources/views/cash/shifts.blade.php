@@ -8,10 +8,24 @@
     <div class="page-head">
         <div>
             <h1>Entregas de turno</h1>
-            <p class="sub">Lo que cada anfitrión contó al recibir y al entregar su turno: los productos. Lo contado queda como saldo y stock del sistema; las diferencias se registran como ajuste.</p>
+            <p class="sub">Lo que cada anfitrión contó al recibir y al entregar su turno: productos, efectivo y cobros de la máquina. Lo contado queda como stock y punto de partida de la caja; lo que no cuadró trae la explicación de quien cerró.</p>
         </div>
         <a class="link" href="{{ route('cash.show') }}">← Volver a Caja</a>
     </div>
+
+    @if (($undelivered ?? collect())->isNotEmpty())
+        <div class="card" style="border-color:#7a2d2d; margin-bottom:14px;">
+            <h2 style="margin:0 0 6px; color:#ffb0b0;">Turnos cerrados sin entregar ({{ $undelivered->count() }}, últimos 30 días)</h2>
+            <p class="sub" style="margin:0 0 8px;">El anfitrión se fue sin «Entregar turno y salir»: el turno se cerró solo a la hora fijada (o lo cerró un administrador) y su sesión se cerró. Nadie contó productos ni efectivo al salir.</p>
+            @foreach ($undelivered as $log)
+                <div style="font-size:13.5px; padding:4px 0;">
+                    <b>{{ $log->user?->name ?? '—' }}</b>
+                    · desde {{ $log->started_at->timezone('America/Santiago')->format('d/m H:i') }}
+                    · cerrado {{ $log->ended_at->timezone('America/Santiago')->format('d/m H:i') }}
+                </div>
+            @endforeach
+        </div>
+    @endif
 
     <div class="card">
         @forelse ($handovers as $h)

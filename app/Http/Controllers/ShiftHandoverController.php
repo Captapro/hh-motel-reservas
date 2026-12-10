@@ -108,10 +108,21 @@ class ShiftHandoverController extends Controller
         return redirect()->route($request->user()->homeRoute())->with('status', 'Turno recibido. '.$summary);
     }
 
+    /** Desde aquí se marcan los turnos cerrados sin entregar (antes no se cerraba la sesión). */
+    private const UNDELIVERED_SINCE = '2026-12-09 21:00:00 America/Santiago';
+
     public function index(): View
     {
+        // Turnos de recepción que se cerraron solos (o los cerró un administrador)
+        // sin que el anfitrión los entregara: nadie contó al salir.
+        $delivered = ShiftHandover::where('kind', 'entregar')->whereNotNull('staff_shift_log_id')->select('staff_shift_log_id');
+        $undelivered = \App\Models\StaffShiftLog::with('user')->whereNotNull('user_id')->whereNotNull('ended_at')
+            ->where('ended_at', '>=', max(now()->subDays(30), \Illuminate\Support\Carbon::parse(self::UNDELIVERED_SINCE)))->whereNotIn('id', $delivered)
+            ->latest('ended_at')->limit(30)->get();
+
         return view('cash.shifts', [
             'handovers' => ShiftHandover::with(['user', 'items'])->latest()->limit(80)->get(),
+            'undelivered' => $undelivered,
         ]);
     }
 
