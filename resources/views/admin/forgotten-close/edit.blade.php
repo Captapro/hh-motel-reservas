@@ -26,6 +26,16 @@
                 <label>Margen para anotar el cobro (minutos)</label>
                 <input type="number" name="machine_block_minutes" min="1" max="120" step="1" value="{{ old('machine_block_minutes', $setting->machine_block_minutes) }}" required style="max-width:180px;">
             @endif
+            @if ($checkinReady)
+                <h2 style="margin-top:24px;">Ingresos presenciales sin check-in</h2>
+                <p class="sub" style="margin:0 0 8px;">Si un ingreso presencial ya está creado en el sistema y pasa el margen sin check-in, recepción no puede crear otras reservas ni registrar ventas sueltas hasta hacerlo (o cancelar la reserva). Solo cuentan las reservas creadas desde que se activa{{ $setting->checkin_block_since ? ' (desde el '.$setting->checkin_block_since->timezone('America/Santiago')->format('d-m H:i').')' : '' }}.</p>
+                <label style="display:flex; gap:8px; align-items:center;">
+                    <input type="checkbox" name="checkin_block_enabled" value="1" style="width:auto;" @checked(old('checkin_block_enabled', $setting->checkin_block_enabled))>
+                    Bloqueo por check-in pendiente activado
+                </label>
+                <label>Margen para hacer el check-in (minutos)</label>
+                <input type="number" name="checkin_block_minutes" min="1" max="120" step="1" value="{{ old('checkin_block_minutes', $setting->checkin_block_minutes) }}" required style="max-width:180px;">
+            @endif
             <div class="actions" style="margin-top:18px;"><button class="btn" type="submit">Guardar</button></div>
         </form>
 
@@ -37,6 +47,17 @@
                 <span style="color:#8be0a8;">Nada pendiente.</span>
             @endforelse
         </div>
+
+        @if ($checkinReady)
+            <h2 style="margin-top:26px;">Ingresos sin check-in bloqueando ahora</h2>
+            <div class="card">
+                @forelse ($checkinOverdue as $b)
+                    <div>{{ $b->room?->name }} · {{ $b->customer?->name }} · creada {{ $b->created_at->timezone('America/Santiago')->format('d-m H:i') }} · <a class="link" href="{{ route('checkin.pending') }}">liberar o hacer check-in</a></div>
+                @empty
+                    <span style="color:#8be0a8;">Nada pendiente.</span>
+                @endforelse
+            </div>
+        @endif
 
         <h2>Últimas liberaciones</h2>
         <div class="card">

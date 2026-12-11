@@ -92,6 +92,11 @@
     @elseif (! empty($closeSoon) && $closeSoon->isNotEmpty())
         <div class="hh-shift-pending">⚠ {{ $closeSoon->map(fn ($b) => $b->room?->name.' (salió a las '.$b->ends_at->format('H:i').')')->implode(', ') }} pasó su hora de salida: ciérrala antes de que se bloqueen las reservas. <a href="{{ route('stays.pending') }}">Ver</a></div>
     @endif
+    @if (! empty($checkinOverdue) && $checkinOverdue->isNotEmpty())
+        <div class="hh-shift-pending hh-close-blocked">⛔ {{ $checkinOverdue->count() === 1 ? 'Hay 1 ingreso sin check-in' : 'Hay '.$checkinOverdue->count().' ingresos sin check-in' }} ({{ $checkinOverdue->map(fn ($b) => $b->room?->name)->filter()->implode(', ') }}): no se puede reservar ni vender hasta hacerlo. <a href="{{ route('checkin.pending') }}">Hacer check-in</a></div>
+    @elseif (! empty($checkinSoon) && $checkinSoon->isNotEmpty())
+        <div class="hh-shift-pending">⚠ {{ $checkinSoon->map(fn ($b) => $b->room?->name)->filter()->implode(', ') }}: ingreso creado sin check-in. Hazlo antes de que se bloqueen las reservas. <a href="{{ route('checkin.pending') }}">Ver</a></div>
+    @endif
     @if (! empty($machineOverdue) && $machineOverdue->isNotEmpty())
         <div class="hh-shift-pending hh-close-blocked">⛔ {{ $machineOverdue->count() === 1 ? 'Hay 1 cobro de la máquina sin registrar' : 'Hay '.$machineOverdue->count().' cobros de la máquina sin registrar' }} ({{ $machineOverdue->map(fn ($c) => '$'.number_format($c['amount'], 0, ',', '.').' a las '.$c['at']->format('H:i'))->implode(', ') }}): no se puede reservar ni hacer check-in hasta anotarlos. <a href="{{ route('machine.pending') }}">Registrar ahora</a></div>
     @elseif (! empty($machineSoon) && $machineSoon->isNotEmpty())

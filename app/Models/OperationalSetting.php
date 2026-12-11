@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
     'conversations_since', 'aseo_needs_reception_confirm', 'shifts_auto_close',
     'close_block_enabled', 'close_block_tolerance_minutes',
     'machine_block_enabled', 'machine_block_minutes', 'machine_block_since',
+    'checkin_block_enabled', 'checkin_block_minutes', 'checkin_block_since',
     'inspect_heaters',
 ])]
 class OperationalSetting extends Model
@@ -35,6 +36,9 @@ class OperationalSetting extends Model
             'machine_block_enabled' => 'boolean',
             'machine_block_minutes' => 'integer',
             'machine_block_since' => 'datetime',
+            'checkin_block_enabled' => 'boolean',
+            'checkin_block_minutes' => 'integer',
+            'checkin_block_since' => 'datetime',
             'inspect_heaters' => 'boolean',
         ];
     }
