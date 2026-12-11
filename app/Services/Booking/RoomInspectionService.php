@@ -27,11 +27,8 @@ class RoomInspectionService
         $checklist = collect($itemKeys)->mapWithKeys(
             fn (string $key) => [$key => isset($active[$key]) ? ($validated['checklist'][$key] ?? 'sin_revisar') : 'no_aplica']
         )->all();
-        $checklist['furniture'] = collect($room->furniture)->mapWithKeys(fn ($item) => [
-            (string) $item->id => $validated['checklist']['furniture'][$item->id] ?? 'sin_revisar',
-        ])->all();
-
-        $needsMaintenance = in_array('falla', $checklist, true) || in_array('falla', $checklist['furniture'], true);
+        // La pauta ya no revisa cada mueble por separado: es un solo ítem de superficies.
+        $needsMaintenance = in_array('falla', $checklist, true);
 
         $data = [
             'room_id' => $room->id,

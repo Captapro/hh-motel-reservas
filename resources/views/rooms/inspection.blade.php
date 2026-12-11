@@ -117,18 +117,7 @@
             @endforeach
         </div>
 
-        <div class="section-title">Revisión de mobiliario</div>
-        @if($room->furniture->isNotEmpty())
-            <div class="checklist">
-                @foreach($room->furniture as $item)
-                    @php $key = 'furniture.'.$item->id; $old = old('checklist.'.$key); @endphp
-                    <div class="check-row"><span>{{ $item->icon }} {{ $item->name }} <small style="color:#888">×{{ $item->pivot->quantity }}</small></span><div class="toggle"><input type="radio" name="checklist[furniture][{{ $item->id }}]" value="ok" id="f{{ $item->id }}ok" {{ $old !== 'falla' ? 'checked' : '' }}><label class="opt-ok" for="f{{ $item->id }}ok">OK</label><input type="radio" name="checklist[furniture][{{ $item->id }}]" value="falla" id="f{{ $item->id }}fail" {{ $old === 'falla' ? 'checked' : '' }}><label class="opt-falla" for="f{{ $item->id }}fail">Falla</label></div></div>
-                @endforeach
-            </div>
-        @else
-            <div class="last-panel" style="color:#aaa">No hay mobiliario asignado a este Playroom. Puedes configurarlo desde Administración → Playrooms.</div>
-        @endif
-
+        <div class="section-title">Desperfectos</div>
         <div class="field"><label class="field-label">Desperfectos encontrados</label><textarea name="defects" placeholder="Ej.: espejo quebrado, luz sin funcionar, mobiliario dañado...">{{ old('defects') }}</textarea></div>
 
         <div class="field">

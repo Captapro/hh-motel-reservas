@@ -179,9 +179,10 @@
                 $labels = \App\Models\RoomInspection::activeItems();
                 $check = $insp->checklist ?? [];
                 $fails = collect($labels)->filter(fn ($l, $k) => ($check[$k] ?? 'ok') === 'falla')->values();
-                $failFurniture = $room->furniture->filter(fn ($f) => ($check['furniture'][$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name)->values();
-                $totalItems = count($labels) + $room->furniture->count();
-                $failCount = $fails->count() + $failFurniture->count();
+                $fails = $insp->failedItems();
+                $failFurniture = collect();
+                $totalItems = count($labels);
+                $failCount = $fails->count();
             @endphp
             <details class="rd-detail {{ $insp->needs_maintenance ? 'has-fail' : '' }}">
                 <summary>

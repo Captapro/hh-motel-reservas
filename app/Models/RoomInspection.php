@@ -23,8 +23,20 @@ class RoomInspection extends Model
      * @var array<string, string>
      */
     public const ITEMS = [
-        'toallas' => 'Toallas',
+        'superficies' => 'Limpieza de superficies (ropa de cama y mobiliario especializado)',
+        'utiles_aseo' => 'Útiles de aseo (papel higiénico, jabón/shampoo, toallas)',
+        'electrico' => 'Sistema eléctrico (luces, ventilador y extractor)',
         'estufa' => 'Estufa',
+    ];
+
+    /**
+     * Ítems de la pauta anterior (hasta el 11-dic-2026): ya no se piden, pero las rondas viejas
+     * los guardaron y su historial tiene que seguir mostrando qué falló.
+     *
+     * @var array<string, string>
+     */
+    public const LEGACY_ITEMS = [
+        'toallas' => 'Toallas',
         'espejos' => 'Espejos',
         'flogger' => 'Flogger',
         'confort_ropa_cama' => 'Confort / ropa de cama',
@@ -35,6 +47,7 @@ class RoomInspection extends Model
         'pilas_chapa' => 'Pilas de chapa',
         'reponer_aseo' => 'Reponer artículos de aseo',
     ];
+
 
     /** Ítems de temporada: solo se piden en la pauta si su interruptor está encendido. */
     public const SEASONAL = ['estufa' => 'inspect_heaters'];
@@ -86,7 +99,7 @@ class RoomInspection extends Model
         $ck = (array) $this->checklist;
         $furniture = $this->room?->furniture ?? collect();
 
-        return collect(self::ITEMS)->filter(fn ($label, $key) => ($ck[$key] ?? 'ok') === 'falla')->values()
+        return collect(self::ITEMS + self::LEGACY_ITEMS)->filter(fn ($label, $key) => ($ck[$key] ?? 'ok') === 'falla')->values()
             ->merge($furniture->filter(fn ($f) => (($ck['furniture'] ?? [])[$f->id] ?? 'ok') === 'falla')->map(fn ($f) => $f->name))
             ->values();
     }

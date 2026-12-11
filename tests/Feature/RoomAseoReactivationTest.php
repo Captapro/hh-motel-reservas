@@ -635,12 +635,26 @@ class RoomAseoReactivationTest extends TestCase
     public function test_a_failure_without_any_detail_is_not_saved(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'recepcion']))
-            ->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload(['luces']))
+            ->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload(['electrico']))
             ->assertSessionHasErrors('defects');
         $this->assertSame(0, \App\Models\RoomInspection::count());
 
-        $this->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload(['luces'], ['notes' => 'Ampolleta quemada']))->assertSessionHasNoErrors();
+        $this->post(route('rooms.inspections.store', $this->room), $this->inspectionPayload(['electrico'], ['notes' => 'Ampolleta quemada']))->assertSessionHasNoErrors();
         $this->assertTrue((bool) \App\Models\RoomInspection::sole()->needs_maintenance);
+    }
+
+    public function test_the_round_checklist_has_only_the_three_simple_items_and_old_failures_keep_their_names(): void
+    {
+        $this->assertSame(['superficies', 'utiles_aseo', 'electrico'], array_keys(\App\Models\RoomInspection::activeItems()));
+
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))
+            ->get(route('rooms.inspections.create', $this->room))->assertOk()
+            ->assertSee('Limpieza de superficies')->assertSee('Útiles de aseo')->assertSee('Sistema eléctrico')
+            ->assertDontSee('Ceniceros')->assertDontSee('Flogger');
+
+        // Una ronda de la pauta vieja sigue mostrando qué falló.
+        $old = \App\Models\RoomInspection::create(['room_id' => $this->room->id, 'inspected_by' => 'Antes', 'checklist' => ['luces' => 'falla'], 'needs_maintenance' => true, 'defects' => 'x']);
+        $this->assertSame(['Luces'], $old->failedItems()->all());
     }
 
     public function test_all_ok_inspection_does_not_need_maintenance(): void
