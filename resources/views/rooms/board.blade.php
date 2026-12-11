@@ -185,6 +185,10 @@
         .compact .offer-badge { font-size:10px; padding:4px 7px; }
         .maintenance-badge { font-size:10.5px; font-weight:700; background:#3a1c22; color:#e88a9a; border:1px solid #7a2d2d; border-radius:20px; padding:2px 8px; white-space:nowrap; flex:none; }
         .compact .maintenance-badge { font-size:9px; padding:1px 6px; }
+        /* Vista compacta: la etiqueta ya no empuja ni se sale de la tarjeta; queda como banderita
+           morada pegada al borde inferior izquierdo (el saldo pendiente va arriba a la derecha, no se pisan). */
+        .compact .card.needs-maintenance { position:relative; }
+        .compact .card.needs-maintenance .maintenance-badge { position:absolute; bottom:-9px; left:12px; top:auto; right:auto; z-index:3; background:#6d28d9; color:#fff; border:1px solid #fff; font-size:9.5px; line-height:1.3; padding:1px 7px; box-shadow:0 1px 3px rgba(0,0,0,.45); }
         .card.needs-maintenance { box-shadow: 0 0 0 1px rgba(232,138,154,.4) inset; }
         a.inspect-btn { display:block; text-align:center; margin-top:8px; text-decoration:none; padding:7px; border-radius:7px; font-size:12px; font-weight:600; background:transparent; border:1px dashed #4a3a3a; color:#c98a8a; }
         a.inspect-btn:hover { border-color:#e88a9a; color:#e88a9a; border-style:solid; }
