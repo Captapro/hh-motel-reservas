@@ -185,7 +185,8 @@ class BookingAddonController extends Controller
             $booking = Booking::where('code', $code)->lockForUpdate()->firstOrFail();
             $line = $booking->addons()->whereKey($addon)->firstOrFail();
 
-            if (in_array($booking->booking_status, self::CLOSED, true)) {
+            // Una venta finalizada sí se puede regularizar (ruta solo de administración).
+            if (in_array($booking->booking_status, self::CLOSED, true) && $booking->booking_status !== 'FINALIZADA') {
                 return back()->withErrors(['booking' => 'Esta reserva ya está cerrada — el consumo no se puede quitar desde aquí.']);
             }
             $soldAfter = (int) $booking->price_final + (int) $booking->addonsTotal() - (int) $line->amount;

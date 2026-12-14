@@ -872,6 +872,7 @@
                     @foreach ($consumo['paid'] as $addon)
                         <div class="row" style="opacity:.6;"><span>✓ {{ $addon->description }}</span><span>${{ number_format($addon->amount, 0, ',', '.') }}</span></div>
                         @include('reservations._addon-detail', ['addon' => $addon, 'booking' => $booking])
+                        @include('reservations._addon-remove', ['addon' => $addon, 'booking' => $booking])
                     @endforeach
                 @endif
 
@@ -880,18 +881,7 @@
                     @foreach ($consumo['pending'] as $addon)
                         <div class="row"><span>{{ $addon->description }}</span><span>${{ number_format($addon->amount, 0, ',', '.') }}</span></div>
                         @include('reservations._addon-detail', ['addon' => $addon, 'booking' => $booking])
-                        {{-- Consumo mal cargado: administración lo quita con motivo y vuelve al inventario. --}}
-                        @if (auth()->user()?->isAdministrador() && ! in_array($booking->booking_status, ['CANCELADA', 'EXPIRADA', 'NO_SHOW', 'FINALIZADA'], true))
-                            <details style="margin:-6px 0 12px;">
-                                <summary style="cursor:pointer; font-size:12.5px; color:#f0a3a3;">Quitar este consumo (se cargó por error)</summary>
-                                <form method="POST" action="{{ route('addons.destroy', [$booking->code, $addon->id]) }}" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
-                                    @csrf
-                                    @method('DELETE')
-                                    <input type="text" id="quitar-consumo-{{ $addon->id }}" name="reason" required minlength="5" maxlength="300" placeholder="Motivo (queda registrado)" style="flex:1; min-width:180px;">
-                                    <button type="submit" class="btn" style="background:#7f1d1d; color:#fff;">Quitar y devolver al inventario</button>
-                                </form>
-                            </details>
-                        @endif
+                        @include('reservations._addon-remove', ['addon' => $addon, 'booking' => $booking])
                     @endforeach
                 @endif
 

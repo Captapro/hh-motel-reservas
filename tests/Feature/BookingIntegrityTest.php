@@ -2090,6 +2090,13 @@ class BookingIntegrityTest extends TestCase
         $this->assertSame([$real, 0], [(int) $booking->fresh()->price_final, $booking->fresh()->balanceDue()]);
         $paid = $booking->addons()->create(['description' => 'Agua', 'quantity' => 1, 'amount' => 1500]);
 
+        // Una venta finalizada también se puede regularizar (quitar lo que no se consumió).
+        $booking->update(['booking_status' => 'FINALIZADA']);
+        $extra = $booking->addons()->create(['description' => 'Gatorade', 'quantity' => 1, 'amount' => 2000]);
+        $this->delete(route('addons.destroy', [$booking->code, $extra->id]), ['reason' => 'No lo consumieron'])
+            ->assertRedirect(route('reservations.show', $booking->code));
+        $this->assertNull($booking->addons()->find($extra->id));
+
         // Recepción no puede quitar consumos.
         $this->actingAs(User::factory()->create(['role' => 'recepcion']));
         $this->delete(route('addons.destroy', [$booking->code, $paid->id]), ['reason' => 'No debería poder'])->assertForbidden();
