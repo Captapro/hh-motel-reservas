@@ -21,6 +21,10 @@ class RestrictRondaSession
         'rooms.inspections.create',
         'rooms.inspections.store',
         'rooms.inspections.photo',
+        // El QR de la credencial (check-in) se escanea con cualquier celular,
+        // también con uno que quedó dentro de la ronda: el enlace va firmado.
+        'coupon_proof.phone',
+        'coupon_proof.phone.store',
     ];
 
     public function handle(Request $request, Closure $next): Response

@@ -437,6 +437,21 @@ class BookingIntegrityTest extends TestCase
         $this->get(route('bookings.checkin.show', $booking->code))->assertOk()->assertDontSee('id="auto-checkin"', false);
     }
 
+    public function test_credential_qr_opens_the_camera_on_a_phone_with_a_rounds_session(): void
+    {
+        (require database_path('migrations/2026_10_31_150000_create_coupon_proofs_table.php'))->up();
+        Coupon::create(['code' => 'ESTUDIANTE', 'internal_name' => 'Estudiante', 'is_active' => true, 'discount_type' => 'percentage',
+            'discount_value' => 20, 'requires_verification' => true]);
+        $student = $this->booking(['coupon_code' => 'ESTUDIANTE', 'guests_count' => 1]);
+        $link = URL::temporarySignedRoute('coupon_proof.phone', now()->addHour(), ['code' => $student->code]);
+        $host = User::factory()->create(['role' => 'recepcion']);
+        $this->actingAs($host)->withSession([\App\Http\Middleware\RestrictRondaSession::SESSION_KEY => true]);
+
+        $this->get($link)->assertOk();
+        $this->post($link, ['photo' => UploadedFile::fake()->image('credencial.jpg', 800, 500)])->assertRedirect($link);
+        $this->assertSame(1, CouponProof::where('booking_id', $student->id)->count());
+    }
+
     public function test_student_coupon_needs_a_photo_of_the_credential_or_is_removed_before_check_in(): void
     {
         (require database_path('migrations/2026_10_31_150000_create_coupon_proofs_table.php'))->up();
