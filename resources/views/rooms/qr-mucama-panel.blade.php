@@ -61,6 +61,13 @@
         details.fix summary { color:#047857; }
         details.fix.miss { background:#fff7ed; border-color:#fdba74; }
         details.fix.miss summary { color:#9a3412; }
+        details.pinned { margin:0 0 6px; padding:8px 10px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; }
+        details.pinned summary { display:flex; gap:6px; margin:0; font-size:13.5px; font-weight:600; color:#1f2937; list-style:none; cursor:pointer; }
+        details.pinned summary::-webkit-details-marker { display:none; }
+        details.pinned summary span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        details.pinned summary::after { content:'▸'; color:#6b7280; }
+        details.pinned[open] summary::after { content:'▾'; }
+        details.pinned[open] summary { margin-bottom:6px; }
         #novedad { margin:10px 0 0; background:#f3f4f6; border-color:#d1d5db; }
         #novedad[open] { background:#e5e7eb; border-color:#9ca3af; }
     </style>
@@ -235,10 +242,19 @@
             <div class="mod-h"><span>Novedades de hoy</span><b>{{ $todayNotes->count() }}</b></div>
             <div class="mod-b">
             @forelse ($todayNotes as $note)
+                @if ($note->pinned)
+                    {{-- Las fijas se repiten todos los días: van plegadas y se abren al tocarlas. --}}
+                    <details class="pinned" data-note="{{ $note->id }}">
+                        <summary><span>📌 @if ($note->urgent)<b style="color:#c2410c;">Urgente · </b>@endif{{ \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish($note->body), 80) }}</span></summary>
+                        <div class="meta">{{ $note->category }}@if ($note->room) · {{ $note->room->name }}@endif · {{ $note->authorName() }} · {{ $note->created_at->timezone('America/Santiago')->format('d/m H:i') }}</div>
+                        <div style="font-size:14.5px; line-height:1.4; margin-top:3px; white-space:pre-wrap;">{{ $note->body }}</div>
+                    </details>
+                @else
                 <div class="note">
                     <div class="meta">@if ($note->urgent)<b style="color:#c2410c;">Urgente · </b>@endif{{ $note->category }}@if ($note->room) · {{ $note->room->name }}@endif · {{ $note->authorName() }} · {{ $note->created_at->timezone('America/Santiago')->format('H:i') }}</div>
                     <div style="font-size:14.5px; line-height:1.4; margin-top:3px; white-space:pre-wrap;">{{ $note->body }}</div>
                 </div>
+                @endif
             @empty
                 <p class="empty">Sin novedades por ahora.</p>
             @endforelse
@@ -311,7 +327,7 @@
             }
             // Se actualiza solo, salvo mientras escriben una novedad.
             setInterval(function () {
-                if (document.getElementById('novedad').open || document.getElementById('note-body').value || document.querySelector('details.fix[open]')) return;
+                if (document.getElementById('novedad').open || document.getElementById('note-body').value || document.querySelector('details.fix[open], details.pinned[open]')) return;
                 window.location.reload();
             }, 60000);
         })();
