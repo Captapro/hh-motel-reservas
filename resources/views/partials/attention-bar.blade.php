@@ -3,6 +3,9 @@
 <style>
     #hh-attention-bar { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); z-index:9989; display:flex; flex-direction:column; gap:6px; width:min(640px, calc(100vw - 24px)); }
     #hh-attention-bar[hidden] { display:none; }
+    /* El contenedor nunca se come los clics: solo los avisos se pueden tocar. */
+    #hh-attention-bar { pointer-events:none; }
+    .hh-attention-row { pointer-events:auto; }
     .hh-attention-row { display:flex; align-items:center; gap:10px; padding:10px 12px 10px 16px; border-radius:12px; background:#111827; color:#fff; font-size:15px; font-weight:800; box-shadow:0 8px 24px rgba(0,0,0,.35); border:2px solid #ffc233; }
     .hh-attention-row.is-urgent { border-color:#0a5cff; background:#0a5cff; }
     .hh-attention-row.is-urgent a { background:#fff; color:#0a3fb0; }

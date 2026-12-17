@@ -112,7 +112,7 @@
         .cv-error { background:var(--warn-bg); color:var(--warn); font-size:13px; padding:9px 16px; }
         #cv-back { display:none; }
         /* El aviso de atención va arriba aquí, para no tapar la caja de respuesta. */
-        #hh-attention-bar { bottom:auto; top:10px; }
+        body #hh-attention-bar { bottom:auto; top:10px; }
         @media (max-width:1040px) { .cv { grid-template-columns:min(var(--cv-list, 320px), 48vw) minmax(0,1fr); } .cv-info { display:none; } }
         @media (max-width:760px) {
             .cv { grid-template-columns:minmax(0,1fr); padding:10px; }
