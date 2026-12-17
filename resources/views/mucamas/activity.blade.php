@@ -280,6 +280,6 @@
     hhPollMucamaStatus();
     setInterval(hhPollMucamaStatus, 8000);
 </script>
-@include('partials.photo-viewer')
+@include('partials.thumb-viewer')
 </body>
 </html>

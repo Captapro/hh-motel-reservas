@@ -52,5 +52,5 @@
         </tr>
     @endforeach
 </table>
-@include('partials.photo-viewer')
+@include('partials.thumb-viewer')
 @endif

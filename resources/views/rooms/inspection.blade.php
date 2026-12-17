@@ -129,6 +129,6 @@
         <button type="submit" class="submit-btn">Guardar inspección</button>
     </form>
     </div>
-@include('partials.photo-viewer')
+@include('partials.thumb-viewer')
 </body>
 </html>
