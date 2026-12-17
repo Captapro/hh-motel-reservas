@@ -37,7 +37,7 @@
     <div class="kpis kpis-all">
         @php [$c1, $t1] = $change($revenue, $prevRevenue); [$c2, $t2] = $change($units, $prevUnitsTotal); @endphp
         <div class="kpi" tabindex="0" data-tip="Venta pagada de productos y packs en el período."><div class="k-label">Venta de productos</div><div class="k-value">{{ $money($revenue) }}</div><div class="k-delta {{ $c1 }}">{{ $t1 }}</div></div>
-        <div class="kpi" tabindex="0" data-tip="Unidades vendidas: cada producto suelto o cada pack cuenta como una."><div class="k-label">Unidades vendidas</div><div class="k-value">{{ $units }}</div><div class="k-delta {{ $c2 }}">{{ $t2 }}</div></div>
+        <div class="kpi" tabindex="0" data-tip="Productos que salieron: los packs abiertos en lo que traen y lo anotado a mano. Son {{ $sales }} en la tabla Lo más vendido, donde un pack cuenta como uno.{{ $unidentified > 0 ? ' Unidades anotadas a mano sin producto reconocido: '.$unidentified.'.' : '' }}"><div class="k-label">Unidades vendidas</div><div class="k-value">{{ $units }}</div><div class="k-delta {{ $c2 }}">{{ $t2 }}</div></div>
         <div class="kpi" tabindex="0" data-tip="De las estadías pagadas del período, cuántas compraron al menos un producto o pack."><div class="k-label">Aceptación</div><div class="k-value">{{ $acceptance }}%</div><div class="k-delta flat">{{ $buyers }} de {{ $stays }} estadías compran{{ $prevAcceptance !== null ? ' · antes '.$prevAcceptance.'%' : '' }}</div></div>
         <div class="kpi" tabindex="0" data-tip="Cuánto gasta en productos, en promedio, una estadía que compra algo."><div class="k-label">Gasto por estadía que compra</div><div class="k-value">{{ $money($perBuyer) }}</div><div class="k-delta flat">{{ $unpaid > 0 ? $money($unpaid).' anotados por cobrar' : 'Nada por cobrar' }}</div></div>
     </div>
@@ -50,7 +50,7 @@
             @else
                 <div style="overflow-x:auto;">
                 <table class="chart-table pr-table">
-                    <thead><tr><th>#</th><th>Producto o pack</th><th>Unid.</th><th>Venta</th><th title="Unidades en el período anterior">Antes</th><th title="Porcentaje de las estadías que lo compraron">Lo compra</th></tr></thead>
+                    <thead><tr><th>#</th><th>Producto o pack</th><th title="Cuántas veces se vendió: un pack cuenta como uno">Vendidos</th><th>Venta</th><th title="Vendidos en el período anterior">Antes</th><th title="Porcentaje de las estadías que lo compraron">Lo compra</th></tr></thead>
                     <tbody>
                         @foreach ($ranking as $i => $r)
                             <tr>

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Models\Combo;
 use App\Models\CounterSale;
 use App\Models\Customer;
 use App\Models\PaymentMethod;
@@ -91,5 +92,34 @@ class ProductAnalyticsTest extends TestCase
 
         $csv = $this->get(route('admin.analytics.products', ['export' => 'csv']))->assertOk()->streamedContent();
         $this->assertStringContainsString('Stella', $csv);
+    }
+
+    public function test_units_open_packs_and_hand_written_sales(): void
+    {
+        $beer = Product::create(['name' => 'Cerveza Stella 330 cc', 'price' => 3000, 'is_active' => true]);
+        $cola = Product::create(['name' => 'Coca-Cola Zero 350 cc', 'price' => 2000, 'is_active' => true]);
+        $service = Product::create(['name' => 'Servicio a la habitación', 'price' => 0, 'is_active' => true]);
+        $pack = Combo::create(['name' => 'Pack Brindis (2 Stella)', 'price' => 5000, 'is_active' => true]);
+        $pack->items()->create(['product_id' => $beer->id, 'quantity' => 2]);
+        $booking = Booking::create([
+            'code' => 'HH-T-9', 'pass_token' => 'tok-9', 'room_id' => $this->rooms[0]->id, 'customer_id' => Customer::create(['name' => 'Ana Soto'])->id,
+            'starts_at' => now()->subHours(3), 'ends_at' => now(), 'duration_minutes' => 180,
+            'booking_status' => 'FINALIZADA', 'payment_status' => 'PAGADA', 'price_original' => 20000, 'price_final' => 20000, 'guests_count' => 2,
+        ]);
+        $line = fn (array $data) => $booking->addons()->create($data + ['quantity' => 1, 'amount' => 1000]);
+        $line(['combo_id' => $pack->id, 'description' => $pack->name, 'components' => [['product_id' => $beer->id, 'units' => 2]]]);
+        $line(['description' => '3 Cerveza Stella 330 cc + vibrador multivelocidad']);
+        $line(['description' => '2 Coca-Cola Zero 350 cc']);
+        $line(['description' => 'Pack brindis (2 Stella)']);
+        $line(['description' => 'Cerveza Stella + Goloso (copa rota)']);
+        $line(['product_id' => $service->id, 'description' => $service->name, 'amount' => 0]);
+        $method = PaymentMethod::firstOrCreate(['code' => 'efectivo'], ['name' => 'Efectivo']);
+        Payment::create(['booking_id' => $booking->id, 'payment_method_id' => $method->id, 'amount' => 25000, 'status' => 'aprobado', 'paid_at' => now()]);
+
+        $page = $this->get(route('admin.analytics.products'))->assertOk();
+        // Pack 2 + (3 cervezas + 1 vibrador sin reconocer) + 2 colas + pack a mano 2 + 1 cerveza.
+        $page->assertViewHas('units', 11)->assertViewHas('unidentified', 1);
+        $favorites = $page->viewData('favorites')->pluck('units', 'name')->all();
+        $this->assertSame([$beer->name => 8, $cola->name => 2], $favorites);
     }
 }

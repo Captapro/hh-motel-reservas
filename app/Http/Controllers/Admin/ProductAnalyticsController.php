@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Models\AuditLog;
 use App\Models\Booking;
 use App\Models\BookingAddon;
+use App\Models\Combo;
 use App\Models\CounterSale;
 use App\Models\Product;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -28,11 +30,12 @@ class ProductAnalyticsController extends AnalyticsController
         [$start, $end, $preset] = $this->resolveRange($request);
         [$prevStart, $prevEnd] = $this->previousRange($start, $end, $preset);
 
-        $lines = $this->lines($start, $end);
+        $catalog = Product::orderBy('name')->get();
+        $lines = $this->withPieces($this->lines($start, $end), $catalog);
         if ($request->query('export') === 'csv') {
             return $this->csv($lines, $start, $end);
         }
-        $previous = $this->lines($prevStart, $prevEnd)->where('paid', true);
+        $previous = $this->withPieces($this->lines($prevStart, $prevEnd), $catalog)->where('paid', true);
         $sold = $lines->where('paid', true);
 
         $stays = $this->stays($start, $end);
@@ -51,16 +54,15 @@ class ProductAnalyticsController extends AnalyticsController
             'stays' => $stays->filter(fn (array $s) => $s['names']->contains($name))->count(),
         ])->sortBy([['units', 'desc'], ['value', 'desc']])->values();
 
-        // Favoritos: unidades que salen de bodega, sueltas o dentro de un pack.
+        // Favoritos: unidades que salen de bodega, sueltas, dentro de un pack o anotadas a mano.
         $out = [];
         foreach ($sold as $line) {
-            foreach ($line['needs'] as $productId => $units) {
-                $out[$productId]['alone'] = ($out[$productId]['alone'] ?? 0) + ($line['type'] === 'Producto' ? $units : 0);
+            foreach ($line['needs'] + $line['typed'] as $productId => $units) {
+                $out[$productId]['alone'] = ($out[$productId]['alone'] ?? 0) + ($line['type'] === 'Pack' ? 0 : $units);
                 $out[$productId]['packs'] = ($out[$productId]['packs'] ?? 0) + ($line['type'] === 'Pack' ? $units : 0);
             }
         }
-        $products = Product::orderBy('name')->get();
-        $favorites = $products->filter(fn (Product $p) => isset($out[$p->id]))->map(fn (Product $p) => [
+        $favorites = $catalog->filter(fn (Product $p) => isset($out[$p->id]) && ! $this->isService($p))->map(fn (Product $p) => [
             'name' => $p->name,
             'alone' => $out[$p->id]['alone'],
             'packs' => $out[$p->id]['packs'],
@@ -76,8 +78,10 @@ class ProductAnalyticsController extends AnalyticsController
             'rangeLabel' => $this->rangeLabel($start, $end),
             'revenue' => (int) $sold->sum('amount'),
             'prevRevenue' => (int) $previous->sum('amount'),
-            'units' => (int) $sold->sum('units'),
-            'prevUnitsTotal' => (int) $previous->sum('units'),
+            'units' => (int) $sold->sum('pieces'),
+            'prevUnitsTotal' => (int) $previous->sum('pieces'),
+            'sales' => (int) $sold->sum('units'),
+            'unidentified' => (int) $sold->sum('unknown'),
             'stays' => $stays->count(),
             'buyers' => $buyers->count(),
             'acceptance' => $acceptance($stays),
@@ -86,13 +90,13 @@ class ProductAnalyticsController extends AnalyticsController
             'unpaid' => (int) $lines->where('paid', false)->sum('amount'),
             'ranking' => $ranking,
             'favorites' => $favorites,
-            'unsold' => $products->filter(fn (Product $p) => $p->is_active && ! isset($out[$p->id]))->values(),
-            'channels' => $sold->groupBy('channel')->map(fn (Collection $g) => ['units' => (int) $g->sum('units'), 'value' => (int) $g->sum('amount')])->sortByDesc('value'),
-            'byHour' => collect(range(0, 23))->mapWithKeys(fn (int $h) => [$h => (int) $sold->filter(fn (array $l) => $l['at']->hour === $h)->sum('units')]),
+            'unsold' => $catalog->filter(fn (Product $p) => $p->is_active && ! isset($out[$p->id]))->values(),
+            'channels' => $sold->groupBy('channel')->map(fn (Collection $g) => ['units' => (int) $g->sum('pieces'), 'value' => (int) $g->sum('amount')])->sortByDesc('value'),
+            'byHour' => collect(range(0, 23))->mapWithKeys(fn (int $h) => [$h => (int) $sold->filter(fn (array $l) => $l['at']->hour === $h)->sum('pieces')]),
             'byWeekday' => collect(['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'])
-                ->mapWithKeys(fn (string $d, int $i) => [$d => (int) $sold->filter(fn (array $l) => $l['at']->dayOfWeekIso === $i + 1)->sum('units')]),
+                ->mapWithKeys(fn (string $d, int $i) => [$d => (int) $sold->filter(fn (array $l) => $l['at']->dayOfWeekIso === $i + 1)->sum('pieces')]),
             'lines' => $lines,
-            'movements' => $this->movements($start, $end, $products),
+            'movements' => $this->movements($start, $end, $catalog),
         ]);
     }
 
@@ -150,28 +154,103 @@ class ProductAnalyticsController extends AnalyticsController
         return collect($lines->values()->all())->concat($counter->values()->all())->sortByDesc('at')->values();
     }
 
+    /**
+     * Cuántas unidades salen de verdad en cada línea: un pack trae varios productos y una
+     * anotación a mano puede decir "3 Cerveza Stella + vibrador". 'typed' son las escritas a
+     * mano que se reconocen en el catálogo y 'unknown' las que no (igual cuentan en el total).
+     */
+    private function withPieces(Collection $lines, Collection $catalog): Collection
+    {
+        $services = $catalog->filter(fn (Product $p) => $this->isService($p))->pluck('id')->flip();
+        $combos = Combo::with('items')->get()->keyBy(fn (Combo $c) => $this->plain($c->name));
+
+        return $lines->map(function (array $line) use ($catalog, $combos, $services) {
+            $line['needs'] = array_diff_key($line['needs'], $services->all());
+            $typed = [];
+            $unknown = 0;
+
+            if ($line['type'] === 'Escrito a mano') {
+                // El texto original, sin la cantidad que ya se separó en el nombre.
+                $text = $line['text'];
+                if ($combo = $combos->get($this->plain($text))) {
+                    foreach ($combo->items as $item) {
+                        if ($item->product_id) {
+                            $typed[$item->product_id] = ($typed[$item->product_id] ?? 0) + $item->quantity * $line['units'];
+                        } else {
+                            $unknown += $item->quantity * $line['units'];
+                        }
+                    }
+                } else {
+                    foreach (preg_split('/\s+\+\s+/u', $text) as $part) {
+                        // Goloso y horas extra son extras core, no productos.
+                        if (preg_match('/^(goloso|hora (extra|adicional)|lavander)/iu', $part)) {
+                            continue;
+                        }
+                        $count = preg_match('/^(\d+)\s*(?:x\s+)?(.+)$/iu', $part, $m) ? (int) $m[1] : max(1, (int) $line['quantity']);
+                        $product = $this->match($m[2] ?? $part, $catalog);
+                        if ($product) {
+                            $typed[$product->id] = ($typed[$product->id] ?? 0) + $count;
+                        } else {
+                            $unknown += $count;
+                        }
+                    }
+                }
+            } elseif ($line['type'] === 'Pack' && ! $line['needs']) {
+                // Pack sin detalle guardado: se cuenta lo vendido, no queda en cero.
+                $unknown = $line['units'];
+            }
+
+            return ['typed' => $typed, 'unknown' => $unknown, 'pieces' => array_sum($line['needs']) + array_sum($typed) + $unknown] + $line;
+        });
+    }
+
+    /** El producto del catálogo que nombra un texto, solo si no hay duda de cuál es. */
+    private function match(string $text, Collection $catalog): ?Product
+    {
+        $wanted = $this->plain($text);
+        $exact = $catalog->first(fn (Product $p) => $this->plain($p->name) === $wanted);
+        if ($exact) {
+            return $exact;
+        }
+        $starts = $catalog->filter(fn (Product $p) => str_starts_with($this->plain($p->name), $wanted.' '));
+
+        return $starts->count() === 1 ? $starts->first() : null;
+    }
+
+    private function plain(string $text): string
+    {
+        return Str::of($text)->ascii()->lower()->squish()->value();
+    }
+
+    /** "Servicio a la habitación" está en el catálogo, pero no es algo que salga de bodega. */
+    private function isService(Product $product): bool
+    {
+        return str_starts_with($this->plain($product->name), 'servicio');
+    }
+
     private function isProduct(BookingAddon $addon): bool
     {
         return $addon->isConsumo() && ! $addon->isLodgingAdjustment() && ! $addon->isDamageCharge();
     }
 
-    /** @return array{name: string, type: string, units: int} */
+    /** @return array{name: string, type: string, units: int, text: string, quantity: int} */
     private function describe(object $line): array
     {
         $text = trim((string) $line->description);
         $units = max(1, (int) $line->quantity);
+        $raw = ['text' => $text, 'quantity' => (int) $line->quantity];
         if ($line->product_id) {
-            return ['name' => $line->product?->name ?? $text, 'type' => 'Producto', 'units' => $units];
+            return ['name' => $line->product?->name ?? $text, 'type' => 'Producto', 'units' => $units] + $raw;
         }
         if ($line->combo_id) {
-            return ['name' => $line->combo?->name ?? $text, 'type' => 'Pack', 'units' => $units];
+            return ['name' => $line->combo?->name ?? $text, 'type' => 'Pack', 'units' => $units] + $raw;
         }
         // Escrito a mano: "2 x Stella" son dos unidades de "Stella".
         if (preg_match('/^(\d+)\s*x\s+(.+)$/iu', $text, $m)) {
-            return ['name' => $m[2], 'type' => 'Escrito a mano', 'units' => (int) $m[1]];
+            return ['name' => $m[2], 'type' => 'Escrito a mano', 'units' => (int) $m[1]] + $raw;
         }
 
-        return ['name' => $text, 'type' => 'Escrito a mano', 'units' => $units];
+        return ['name' => $text, 'type' => 'Escrito a mano', 'units' => $units] + $raw;
     }
 
     /** Estadías pagadas que empiezan en el rango, con lo que compró cada una. */
@@ -227,11 +306,11 @@ class ProductAnalyticsController extends AnalyticsController
         return response()->streamDownload(function () use ($lines) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Fecha', 'Hora', 'Producto o pack', 'Tipo', 'Unidades', 'Monto', 'Reserva o venta', 'Playroom', 'Cómo se vendió', 'Ingresado por', 'Pago']);
+            fputcsv($out, ['Fecha', 'Hora', 'Producto o pack', 'Tipo', 'Vendidos', 'Unidades que salen', 'Monto', 'Reserva o venta', 'Playroom', 'Cómo se vendió', 'Ingresado por', 'Pago']);
             foreach ($lines as $l) {
                 // Un texto que empieza con "=" no debe ejecutarse como fórmula en Excel.
                 fputcsv($out, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'".$v : $v, [
-                    $l['at']->format('d-m-Y'), $l['at']->format('H:i'), $l['name'], $l['type'], $l['units'], $l['amount'],
+                    $l['at']->format('d-m-Y'), $l['at']->format('H:i'), $l['name'], $l['type'], $l['units'], $l['pieces'], $l['amount'],
                     $l['code'], $l['room'], $l['channel'], $l['who'], $l['paid'] ? 'Pagado' : 'Por cobrar',
                 ]));
             }
