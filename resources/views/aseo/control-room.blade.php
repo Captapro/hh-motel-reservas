@@ -67,7 +67,7 @@
                             <td style="white-space:nowrap;">{{ $r['ready_by'] ?? '' }}@if ($r['ready_at']) <span class="muted">{{ F::time($r['ready_at']) }}</span>@endif</td>
                             <td>@include('aseo._control-row-status', ['r' => $r])</td>
                             <td style="font-size:12px;max-width:260px;">
-                                @if ($r['photos'])@foreach ($r['cleaning']->photos as $photo)<a href="{{ route('mucamas.cleanings.photo', $photo) }}" target="_blank">📷</a> @endforeach @endif
+                                @if ($r['photos'])<div class="hh-thumbs">@foreach ($r['cleaning']->photos as $photo)<a href="{{ route('mucamas.cleanings.photo', $photo) }}" data-foto><img src="{{ route('mucamas.cleanings.photo', $photo) }}" alt="Foto del aseo" loading="lazy"></a>@endforeach</div>@endif
                                 {{ $r['notes'] }}
                             </td>
                         </tr>
@@ -87,5 +87,6 @@
         @endif
     </div>
 </div>
+@include('partials.photo-viewer')
 </body>
 </html>

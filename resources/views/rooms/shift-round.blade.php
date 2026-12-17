@@ -217,9 +217,9 @@
                     @endif
                     @if (! empty($insp->photos))
                         <div class="rd-sub">Fotos del levantamiento ({{ count($insp->photos) }})</div>
-                        <div class="rd-photos">
+                        <div class="rd-photos hh-thumbs">
                             @foreach ($insp->photos as $i => $photo)
-                                <a href="{{ route('rooms.inspections.photo', [$insp, $i]) }}" target="_blank"><img src="{{ route('rooms.inspections.photo', [$insp, $i]) }}" alt="Foto {{ $i + 1 }}" loading="lazy"></a>
+                                <a href="{{ route('rooms.inspections.photo', [$insp, $i]) }}" data-foto><img src="{{ route('rooms.inspections.photo', [$insp, $i]) }}" alt="Foto {{ $i + 1 }}" loading="lazy"></a>
                             @endforeach
                         </div>
                     @endif
@@ -231,5 +231,6 @@
         </section>
     @endif
 </div>
+@include('partials.photo-viewer')
 </body>
 </html>

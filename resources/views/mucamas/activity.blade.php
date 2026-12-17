@@ -2,7 +2,6 @@
 <html lang="es" style="background:#111;color:#eee">
 <head>
     <meta charset="utf-8"><meta name="color-scheme" content="dark">
-    <meta http-equiv="refresh" content="60">
     <title>Dónde están las mucamas — HH Motel</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
@@ -195,9 +194,13 @@
                         <td>{{ $row['gap'] !== null ? \App\Support\TimeFormat::minutes($row['gap']) : '—' }}</td>
                         <td style="max-width:260px;">
                             @if ($c->notes)<div style="font-size:12.5px;color:#ddd;margin-bottom:4px;">📝 {{ $c->notes }}</div>@endif
-                            @foreach ($c->photos as $i => $photo)
-                                <a href="{{ route('mucamas.cleanings.photo', $photo) }}" target="_blank" rel="noopener" style="color:#ff7918;font-size:12.5px;margin-right:6px;">📷 Foto {{ $i + 1 }}</a>
-                            @endforeach
+                            @if ($c->photos->isNotEmpty())
+                                <div class="hh-thumbs">
+                                    @foreach ($c->photos as $i => $photo)
+                                        <a href="{{ route('mucamas.cleanings.photo', $photo) }}" data-foto><img src="{{ route('mucamas.cleanings.photo', $photo) }}" alt="Foto {{ $i + 1 }}" loading="lazy"></a>
+                                    @endforeach
+                                </div>
+                            @endif
                             @if (! $c->notes && $c->photos->isEmpty())<span style="color:#666;">—</span>@endif
                         </td>
                         <td>
@@ -251,7 +254,8 @@
             });
 
             if (changed) {
-                setTimeout(() => window.location.reload(), 2200);
+                hhPendingReload = true;
+                setTimeout(hhReloadIfIdle, 2200);
             }
         } catch (e) { /* red caída o similar -- se reintenta solo en el próximo tick */ }
     }
@@ -265,8 +269,17 @@
         setTimeout(() => toast.remove(), 6000);
     }
 
+    // No se recarga con una foto abierta; queda pendiente hasta cerrarla.
+    let hhPendingReload = false;
+    function hhReloadIfIdle() {
+        if (hhPendingReload && !(window.hhViewerOpen && window.hhViewerOpen())) window.location.reload();
+    }
+    setInterval(() => { hhPendingReload = true; }, 60000);
+    setInterval(hhReloadIfIdle, 2000);
+
     hhPollMucamaStatus();
     setInterval(hhPollMucamaStatus, 8000);
 </script>
+@include('partials.photo-viewer')
 </body>
 </html>
