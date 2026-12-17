@@ -231,6 +231,7 @@ class RoomQrController extends Controller
             'outOfService' => $groups['out'],
             'upcoming' => $upcoming,
             'mucama' => $mucama,
+            'shortages' => rescue(fn () => \App\Models\SupplyShortage::pending()->get()->keyBy('room_inspection_id'), collect(), false),
             'maintenance' => Room::with(['latestInspection', 'furniture'])->orderBy('name')->get()
                 ->filter(fn (Room $r) => $r->latestInspection?->hasPendingFailure())->values(),
         ]);

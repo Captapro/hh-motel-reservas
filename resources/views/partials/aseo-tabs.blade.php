@@ -17,6 +17,10 @@
         ['aseo.control.staff', 'aseo.control.staff*', 'Por mucama'],
         ['aseo.performance', 'aseo.performance', 'Rendimiento'],
     ];
+    if (auth()->user()?->isAdministrador()) {
+        $missing = rescue(fn () => \App\Models\SupplyShortage::pending()->count(), 0, false);
+        $tabs[] = ['aseo.supplies.index', 'aseo.supplies.*', 'Insumos faltantes'.($missing ? ' ('.$missing.')' : '')];
+    }
     // El anfitrión solo ve Mucamas en turno, Ronda de turno y Mantención.
     $limited = auth()->user()?->role === 'recepcion';
     if ($limited) {

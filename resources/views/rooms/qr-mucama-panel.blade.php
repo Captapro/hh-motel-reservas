@@ -59,6 +59,8 @@
         .card.fail { border-left:5px solid #dc2626; }
         details.fix { margin:8px 0 0; padding:8px 10px; background:#ecfdf5; border-color:#86efac; }
         details.fix summary { color:#047857; }
+        details.fix.miss { background:#fff7ed; border-color:#fdba74; }
+        details.fix.miss summary { color:#9a3412; }
         #novedad { margin:10px 0 0; background:#f3f4f6; border-color:#d1d5db; }
         #novedad[open] { background:#e5e7eb; border-color:#9ca3af; }
     </style>
@@ -194,6 +196,26 @@
                     @if ($insp->defects)<div class="meta">{{ $insp->defects }}</div>@endif
                     @if ($insp->notes)<div class="meta">{{ $insp->notes }}</div>@endif
                     <div class="meta" style="color:#6b7280;">Ronda {{ $insp->created_at->timezone('America/Santiago')->format('d/m H:i') }} · {{ $insp->inspected_by }}</div>
+                    @php $short = $shortages->get($insp->id); @endphp
+                    @if ($short)
+                        <div class="meta" style="color:#b91c1c; font-weight:700;">⏳ Faltan insumos: {{ $short->summary() }} · avisó {{ $short->reported_by }}</div>
+                    @endif
+                    <details class="fix miss">
+                        <summary>✗ No puedo: faltan insumos</summary>
+                        <form method="POST" action="{{ route('mucamas.maintenance.shortage', $insp) }}">
+                            @csrf
+                            <div class="checks">
+                                @foreach (\App\Models\SupplyShortage::SUPPLIES as $supply)
+                                    <label><input type="checkbox" name="items[]" value="{{ $supply }}" @checked(in_array($supply, $short?->items ?? [], true))> {{ $supply }}</label>
+                                @endforeach
+                            </div>
+                            <label for="other-{{ $insp->id }}">Otro</label>
+                            <input type="text" name="other" id="other-{{ $insp->id }}" maxlength="100" placeholder="Ej: cortina de ducha" style="width:100%; box-sizing:border-box; padding:10px; border:1px solid #d1d5db; border-radius:8px; font-size:16px;">
+                            <label for="miss-{{ $insp->id }}">Nota (opcional)</label>
+                            <textarea name="note" id="miss-{{ $insp->id }}" maxlength="500" placeholder="Ej: quedan 2, faltan 4">{{ $short?->note }}</textarea>
+                            <button class="go full" type="submit" style="margin-top:8px;">Avisar que faltan insumos</button>
+                        </form>
+                    </details>
                     <details class="fix">
                         <summary>✓ Ya está corregido</summary>
                         <form method="POST" action="{{ route('mucamas.maintenance.resolve', $insp) }}">
@@ -289,7 +311,7 @@
             }
             // Se actualiza solo, salvo mientras escriben una novedad.
             setInterval(function () {
-                if (document.getElementById('novedad').open || document.getElementById('note-body').value) return;
+                if (document.getElementById('novedad').open || document.getElementById('note-body').value || document.querySelector('details.fix[open]')) return;
                 window.location.reload();
             }, 60000);
         })();

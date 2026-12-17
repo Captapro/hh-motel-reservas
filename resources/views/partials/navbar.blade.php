@@ -72,7 +72,9 @@
 @php
     // La ronda de turno es un panel aparte: solo registrar y revisar cada Playroom.
     $hhRondaOnly = (bool) session(\App\Http\Middleware\RestrictRondaSession::SESSION_KEY);
-    $hhRound = $hhRondaOnly || request()->routeIs('shift_round.*') || request()->boolean('ronda');
+    // Con la sesión completa (computador de recepción) la ronda es una pantalla más del
+    // sistema; el modo «app» queda para el ingreso con PIN y para lo que se abre desde él.
+    $hhRound = $hhRondaOnly || request()->boolean('ronda');
 @endphp
 @if ($hhRound)
     <style>body { margin-left:0 !important; padding-left:0 !important; }</style>

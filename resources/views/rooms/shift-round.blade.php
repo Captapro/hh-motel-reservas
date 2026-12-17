@@ -50,6 +50,9 @@
 </head>
 @include('partials.navbar')
 <div class="page-inner">
+    @if ($desk)
+        @include('partials.aseo-tabs')
+    @endif
     <h1 class="rd-title">Ronda de turno</h1>
     <p class="rd-lead">Al empezar tu turno: confirma ocupadas, sucias o en aseo y limpias; recorre cada Playroom lista y deja la pauta al día (si le falta algo, márcalo como falla y queda en Mantención); revisa lo que dejó el turno anterior y resuelve las novedades pendientes.</p>
     @if (auth()->user()?->isAdministrador())
@@ -63,6 +66,11 @@
 
     @if (session('status'))
         <div class="rd-banner">{{ session('status') }}</div>
+    @endif
+
+    @if ($desk)
+        @include('rooms._round-log', ['rounds' => $rounds])
+        <h2 style="font-size:15px; margin:18px 0 10px;">Estado actual · tu ronda</h2>
     @endif
 
     <div class="rd-stats">

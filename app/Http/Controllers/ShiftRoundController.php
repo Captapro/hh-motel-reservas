@@ -35,7 +35,12 @@ class ShiftRoundController extends Controller
         $upcoming = $groups['free']->filter(fn (array $e) => $e['status']['next_booking'])->sortBy($byArrival)->values();
         $upcomingIds = $upcoming->map(fn (array $e) => $e['room']->id);
 
+        // En el sistema (no en el modo celular) se ve además el registro y recorrido de las rondas.
+        $desk = ! session(\App\Http\Middleware\RestrictRondaSession::SESSION_KEY) && ! request()->boolean('ronda');
+
         return view('rooms.shift-round', [
+            'desk' => $desk,
+            'rounds' => $desk ? rescue(fn () => $round->recentRounds(), collect(), false) : collect(),
             'upcoming' => $upcoming,
             'pending' => $rooms->reject($reviewed)->whereNotIn('id', $upcomingIds)->values(),
             'pendingTotal' => $rooms->reject($reviewed)->count(),

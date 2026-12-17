@@ -102,6 +102,40 @@ class ShiftRoundService
         ];
     }
 
+    /**
+     * Las últimas rondas hechas, la más nueva primero: una ronda es la seguidilla de
+     * levantamientos de una misma persona. Se arma con los levantamientos y no con los
+     * turnos, porque la ronda con PIN desde el celular no abre turno.
+     *
+     * @return Collection<int, array{name: string, from: Carbon, to: Carbon, rooms: int, failures: int, steps: Collection}>
+     */
+    public function recentRounds(int $days = 7, int $limit = 10): Collection
+    {
+        $rounds = [];
+        $open = [];
+        RoomInspection::with('room.furniture')->where('created_at', '>=', now()->subDays($days))
+            ->orderBy('created_at')->orderBy('id')->get()
+            ->each(function (RoomInspection $insp) use (&$rounds, &$open) {
+                $who = $insp->inspected_by;
+                $i = $open[$who] ?? null;
+                // Más de 2 horas sin revisar nada: es otra ronda.
+                if ($i === null || $rounds[$i]->last()->created_at->diffInMinutes($insp->created_at) > 120) {
+                    $rounds[] = collect();
+                    $i = $open[$who] = array_key_last($rounds);
+                }
+                $rounds[$i]->push($insp);
+            });
+
+        return collect($rounds)->map(fn (Collection $steps) => [
+            'name' => $steps->first()->inspected_by,
+            'from' => $steps->first()->created_at,
+            'to' => $steps->last()->created_at,
+            'rooms' => $steps->unique('room_id')->count(),
+            'failures' => $steps->where('needs_maintenance', true)->count(),
+            'steps' => $steps,
+        ])->sortByDesc(fn (array $r) => $r['to']->timestamp)->take($limit)->values();
+    }
+
     /** Novedades del cuaderno que quedaron pendientes y nadie resolvió todavía. */
     public function openNotes(): Collection
     {

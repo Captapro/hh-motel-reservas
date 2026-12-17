@@ -8,8 +8,10 @@ use App\Models\Room;
 use App\Models\RoomCleaning;
 use App\Models\ShiftNote;
 use App\Models\Staff;
+use App\Models\SupplyShortage;
 use App\Services\Booking\AseoAutoConfirm;
 use App\Services\Booking\InspectionPhotoStore;
+use App\Services\Notifications\AdminPush;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -158,7 +160,43 @@ class MucamaWorkController extends Controller
             return redirect()->route('rooms.qr.mucama_panel')->withErrors(['pin' => 'Esa falla de '.$name.' ya estaba corregida.']);
         }
 
+        // Si quedó corregida es que los insumos aparecieron: no siguen pendientes.
+        rescue(fn () => SupplyShortage::pending()->where('room_inspection_id', $inspection->id)
+            ->update(['resolved_at' => now(), 'resolved_by' => $mucama->name]), null, false);
+
         return redirect()->route('rooms.qr.mucama_panel')->with('status', $name.': falla marcada como corregida. Gracias.');
+    }
+
+    /** No puede corregir la falla porque faltan insumos: queda en el registro de administración. */
+    public function reportShortage(Request $request, \App\Models\RoomInspection $inspection): RedirectResponse
+    {
+        $data = $request->validate([
+            'items' => ['nullable', 'array'],
+            'items.*' => [Rule::in(SupplyShortage::SUPPLIES)],
+            'other' => ['nullable', 'string', 'max:100'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+        $panel = redirect()->route('rooms.qr.mucama_panel');
+        $items = array_values(array_filter([...($data['items'] ?? []), trim((string) ($data['other'] ?? ''))]));
+        if (! $items) {
+            return $panel->withErrors(['supplies' => 'Marca qué insumo falta (o escríbelo en «Otro»).']);
+        }
+        $room = $inspection->room;
+        if ($inspection->resolved_at) {
+            return $panel->withErrors(['supplies' => 'Esa falla de '.$room->name.' ya estaba corregida.']);
+        }
+
+        $mucama = $this->mucama($request);
+        // Un solo aviso abierto por falla: si vuelve a enviar, se actualiza la lista.
+        $shortage = SupplyShortage::pending()->firstOrNew(['room_inspection_id' => $inspection->id]);
+        $shortage->fill([
+            'room_id' => $room->id, 'staff_id' => $mucama->id, 'reported_by' => $mucama->name,
+            'items' => $items, 'note' => $data['note'] ?? null,
+        ])->save();
+        AuditLog::record(null, 'insumos.faltantes', 'SupplyShortage', $shortage->id, null, ['staff_id' => $mucama->id, 'items' => $items]);
+        AdminPush::send('Faltan insumos en '.$room->name, $mucama->name.': '.$shortage->summary());
+
+        return $panel->with('status', $room->name.': avisado a administración que faltan insumos.');
     }
 
     private function mucama(Request $request): Staff

@@ -74,6 +74,7 @@ class RoomAseoReactivationTest extends TestCase
             '2026_09_15_231000_create_room_inspections_table.php',
             '2026_09_15_234000_add_round_details_to_room_inspections.php',
             '2026_12_10_170000_add_resolution_to_room_inspections.php',
+            '2026_12_17_130000_create_supply_shortages.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
@@ -718,5 +719,47 @@ class RoomAseoReactivationTest extends TestCase
         $this->withSession($session)->post(route('mucamas.work.finish', $this->room));
         $this->assertSame('activa', $this->room->fresh()->operational_status);
         $this->assertNull($this->room->fresh()->aseo_reported_at);
+    }
+
+    private function failedInspection(): \App\Models\RoomInspection
+    {
+        return \App\Models\RoomInspection::create([
+            'room_id' => $this->room->id, 'inspected_by' => 'Ana', 'shift' => 'Noche',
+            'checklist' => ['utiles_aseo' => 'falla'], 'needs_maintenance' => true,
+        ]);
+    }
+
+    public function test_the_housekeeper_reports_missing_supplies_and_administration_restocks_them(): void
+    {
+        $insp = $this->failedInspection();
+        $maria = Staff::create(['name' => 'Maria', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
+
+        $this->withSession(['mucama_staff_id' => $maria->id]);
+
+        $this->get(route('rooms.qr.mucama_panel'))->assertOk()->assertSee('No puedo: faltan insumos');
+        $this->post(route('mucamas.maintenance.shortage', $insp), [])->assertSessionHasErrors('supplies');
+        $this->post(route('mucamas.maintenance.shortage', $insp), ['items' => ['Toallas'], 'other' => 'Cortina'])->assertSessionHas('status');
+        $this->post(route('mucamas.maintenance.shortage', $insp), ['items' => ['Toallas', 'Jabón']]);
+
+        $shortage = \App\Models\SupplyShortage::sole();
+        $this->assertSame(['Toallas', 'Jabón'], $shortage->items);
+        $this->assertNull($insp->fresh()->resolved_at);
+
+        $this->actingAs(User::factory()->create(['role' => 'recepcion']))->get(route('aseo.supplies.index'))->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'administrador']))->get(route('aseo.supplies.index'))
+            ->assertOk()->assertSee('Toallas, Jabón')->assertSee('GO 101');
+        $this->post(route('aseo.supplies.resolve', $shortage))->assertRedirect();
+        $this->assertNotNull($shortage->fresh()->resolved_at);
+    }
+
+    public function test_the_desktop_round_shows_the_route_and_the_pin_session_does_not(): void
+    {
+        $this->failedInspection();
+        $host = User::factory()->create(['role' => 'recepcion']);
+
+        $this->actingAs($host)->get(route('shift_round.index'))->assertOk()
+            ->assertSee('Rondas realizadas')->assertSee('Recorrido: GO 101')->assertDontSee('Salir de la ronda');
+        $this->withSession(['ronda_only' => true])->get(route('shift_round.index'))->assertOk()
+            ->assertDontSee('Rondas realizadas')->assertSee('Salir de la ronda');
     }
 }
