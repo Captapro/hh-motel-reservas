@@ -75,6 +75,7 @@ class RoomAseoReactivationTest extends TestCase
             '2026_09_15_234000_add_round_details_to_room_inspections.php',
             '2026_12_10_170000_add_resolution_to_room_inspections.php',
             '2026_12_17_130000_create_supply_shortages.php',
+            '2026_12_17_150000_create_shift_note_staff_reads.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
@@ -761,5 +762,20 @@ class RoomAseoReactivationTest extends TestCase
             ->assertSee('Rondas realizadas')->assertSee('Recorrido: GO 101')->assertDontSee('Salir de la ronda');
         $this->withSession(['ronda_only' => true])->get(route('shift_round.index'))->assertOk()
             ->assertDontSee('Rondas realizadas')->assertSee('Salir de la ronda');
+    }
+
+    public function test_a_new_pinned_note_is_an_important_alert_until_the_housekeeper_confirms_it(): void
+    {
+        $mucama = Staff::create(['name' => 'Ana Mucama', 'role' => 'Mucama', 'is_active' => true, 'pin' => '1234']);
+        $note = ShiftNote::create(['user_id' => User::factory()->create()->id, 'category' => 'Playroom', 'body' => 'Doblar toallas en tres', 'pinned' => true]);
+        $this->withSession(['mucama_staff_id' => $mucama->id]);
+
+        $this->get(route('rooms.qr.mucama_panel'))->assertOk()->assertSee('Aviso importante');
+        $this->post(route('mucamas.work.note.ack', $note))->assertRedirect(route('rooms.qr.mucama_panel'));
+        $this->get(route('rooms.qr.mucama_panel'))->assertDontSee('Aviso importante')->assertSee('Doblar toallas en tres');
+
+        $this->travel(1)->minutes();
+        $note->update(['body' => 'Doblar toallas en dos']);
+        $this->get(route('rooms.qr.mucama_panel'))->assertSee('Aviso importante');
     }
 }

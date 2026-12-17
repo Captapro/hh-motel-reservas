@@ -15,6 +15,7 @@ use App\Services\Notifications\AdminPush;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -148,6 +149,17 @@ class MucamaWorkController extends Controller
         ]);
 
         return redirect()->route('rooms.qr.mucama_panel')->with('status', 'Novedad registrada. Recepción la verá.');
+    }
+
+    /** «Entendido» de un aviso importante: queda plegado para ella hasta que lo vuelvan a editar. */
+    public function acknowledgeNote(Request $request, ShiftNote $note): RedirectResponse
+    {
+        DB::table('shift_note_staff_reads')->updateOrInsert(
+            ['shift_note_id' => $note->id, 'staff_id' => $this->mucama($request)->id],
+            ['read_at' => now()],
+        );
+
+        return redirect()->route('rooms.qr.mucama_panel');
     }
 
     /** La mucama da por corregida una falla de mantención que le aparece en su panel. */

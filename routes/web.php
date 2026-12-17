@@ -166,6 +166,7 @@ Route::post('/qr/mucamas/aseo/{room}/empezar', [MucamaWorkController::class, 'st
 Route::post('/qr/mucamas/aseo/{room}/terminar', [MucamaWorkController::class, 'finish'])->middleware(['throttle:30,1,mucamas.work.finish', 'mucama'])->name('mucamas.work.finish');
 Route::post('/qr/mucamas/mantencion/{inspection}/corregido', [MucamaWorkController::class, 'resolveMaintenance'])->middleware(['throttle:20,1,mucamas.maintenance.resolve', 'mucama'])->name('mucamas.maintenance.resolve');
 Route::post('/qr/mucamas/mantencion/{inspection}/faltan-insumos', [MucamaWorkController::class, 'reportShortage'])->middleware(['throttle:20,1,mucamas.maintenance.shortage', 'mucama'])->name('mucamas.maintenance.shortage');
+Route::post('/qr/mucamas/novedad/{note}/entendido', [MucamaWorkController::class, 'acknowledgeNote'])->middleware(['throttle:40,1,mucamas.note.ack', 'mucama'])->name('mucamas.work.note.ack');
 Route::post('/qr/mucamas/novedad', [MucamaWorkController::class, 'note'])->middleware(['throttle:20,1,mucamas.note', 'mucama'])->name('mucamas.work.note');
 Route::get('/qr/mucamas', [RoomQrController::class, 'mucamaPanel'])->middleware('mucama')->name('rooms.qr.mucama_panel');
 Route::get('/qr/mucamas/imagen.png', [RoomQrController::class, 'mucamaPanelImage'])->name('rooms.qr.mucama_panel_image');

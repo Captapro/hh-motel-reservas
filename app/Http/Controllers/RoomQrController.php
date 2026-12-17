@@ -217,6 +217,12 @@ class RoomQrController extends Controller
         $mucama = $request->attributes->get('mucama');
         $open = RoomCleaning::with(['room', 'staff'])->whereNull('finished_at')->get();
 
+        // Fijas y urgentes que todavía no confirma (o que editaron después): van arriba como aviso.
+        $notes = ShiftNote::today();
+        $reads = rescue(fn () => \Illuminate\Support\Facades\DB::table('shift_note_staff_reads')->where('staff_id', $mucama->id)->pluck('read_at', 'shift_note_id'), collect(), false);
+        $alerts = $notes->filter(fn (ShiftNote $n) => ($n->pinned || $n->urgent) && $n->staff_id !== $mucama->id
+            && (! isset($reads[$n->id]) || $n->updated_at->gt(\Carbon\Carbon::parse($reads[$n->id]))))->values();
+
         return view('rooms.qr-mucama-panel', [
             'shift' => $mucama->openShiftLog(),
             'current' => $open->firstWhere('staff_id', $mucama->id),
@@ -224,7 +230,8 @@ class RoomQrController extends Controller
             'doneToday' => RoomCleaning::where('staff_id', $mucama->id)->whereNotNull('finished_at')
                 ->where('started_at', '>=', now('America/Santiago')->startOfDay())->get(),
             'rooms' => Room::orderBy('name')->get(['id', 'name']),
-            'todayNotes' => ShiftNote::today(),
+            'todayNotes' => $notes->whereNotIn('id', $alerts->pluck('id'))->values(),
+            'alerts' => $alerts,
             'pendingAseo' => $pendingAseo,
             'reportedAseo' => $reportedAseo,
             'occupied' => $groups['occupied'],

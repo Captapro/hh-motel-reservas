@@ -61,6 +61,10 @@
         details.fix summary { color:#047857; }
         details.fix.miss { background:#fff7ed; border-color:#fdba74; }
         details.fix.miss summary { color:#9a3412; }
+        .alert-note { background:#fff7ed; border:2px solid #ff7918; border-radius:14px; padding:14px; margin-bottom:12px; }
+        .alert-note > b { display:block; color:#9a3412; font-size:15px; margin-bottom:4px; }
+        .alert-note .body { font-size:16px; line-height:1.45; margin:6px 0 10px; white-space:pre-wrap; }
+        .alert-note form { margin:0; }
         details.pinned { margin:0 0 6px; padding:8px 10px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; }
         details.pinned summary { display:flex; gap:6px; margin:0; font-size:13.5px; font-weight:600; color:#1f2937; list-style:none; cursor:pointer; }
         details.pinned summary::-webkit-details-marker { display:none; }
@@ -97,6 +101,18 @@
 
         @if (session('status'))<div class="banner">{{ session('status') }}</div>@endif
         @if ($errors->any())<div class="errors">{{ $errors->first() }}</div>@endif
+
+        @foreach ($alerts as $note)
+            <div class="alert-note" role="alert">
+                <b>⚠ Aviso importante</b>
+                <div class="meta">{{ $note->category }}@if ($note->room) · {{ $note->room->name }}@endif · {{ $note->authorName() }} · {{ $note->created_at->timezone('America/Santiago')->format('d/m H:i') }}</div>
+                <div class="body">{{ $note->body }}</div>
+                <form method="POST" action="{{ route('mucamas.work.note.ack', $note) }}">
+                    @csrf
+                    <button class="go full" type="submit">Entendido</button>
+                </form>
+            </div>
+        @endforeach
 
         <div class="stats">
             <div class="stat"><b>{{ $occupied->count() }}</b><span>ocupadas</span></div>
