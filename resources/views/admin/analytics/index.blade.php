@@ -55,14 +55,19 @@
             ];
         @endphp
         @foreach (['reservas' => 'Reservas', 'venta' => 'Venta total', 'ticket' => 'Ticket promedio', 'descuentos' => 'Descuentos dados'] as $k => $lbl)
-            @php $kp = $kpis[$k]; @endphp
+            @php
+                $kp = $kpis[$k];
+                // Flecha según si subió o bajó de verdad; si redondea a 0% se muestra con decimal (17-dic).
+                $diff = $kp['value'] - $kp['prev'];
+                $pct = $kp['delta'] === null ? null : (abs($kp['delta']) > 0 ? abs($kp['delta']) : number_format(max(0.1, abs($diff) / $kp['prev'] * 100), 1, ',', ''));
+            @endphp
             <div class="kpi" data-tip="{{ $kpiTips[$k] }}" tabindex="0">
                 <div class="k-label">{{ $lbl }}</div>
                 <div class="k-value">{{ $kp['is_money'] ? $money($kp['value']) : number_format($kp['value'], 0, ',', '.') }}</div>
-                <div class="k-delta {{ $kp['delta'] === null ? 'flat' : ($kp['delta'] > 0 ? 'up' : ($kp['delta'] < 0 ? 'down' : 'flat')) }}">
+                <div class="k-delta {{ $kp['delta'] === null || $diff === 0 ? 'flat' : ($diff > 0 ? 'up' : 'down') }}">
                     @if ($kp['delta'] === null) sin período previo
-                    @elseif ($kp['delta'] > 0) ▲ {{ $kp['delta'] }}% vs {{ $prevLabel }}
-                    @elseif ($kp['delta'] < 0) ▼ {{ abs($kp['delta']) }}% vs {{ $prevLabel }}
+                    @elseif ($diff > 0) ▲ {{ $pct }}% vs {{ $prevLabel }}
+                    @elseif ($diff < 0) ▼ {{ $pct }}% vs {{ $prevLabel }}
                     @else = vs {{ $prevLabel }}
                     @endif
                 </div>
