@@ -49,7 +49,12 @@ class StaffNotice extends Model
     public static function pendingFor(User|Staff $viewer): Collection
     {
         $isUser = $viewer instanceof User;
-        $audiences = ! $isUser ? ['todos', 'mucamas'] : ($viewer->isAdministrador() ? ['administracion'] : ['todos', 'anfitriones']);
+        // El administrador pidió no recibir avisos en pantalla (17-dic).
+        if ($isUser && $viewer->isAdministrador()) {
+            return collect();
+        }
+
+        $audiences = $isUser ? ['todos', 'anfitriones'] : ['todos', 'mucamas'];
 
         try {
             return self::with('sender')

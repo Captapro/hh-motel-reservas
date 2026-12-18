@@ -4,6 +4,11 @@
         // y lo que no pudo sonar queda en cola.
         (function () {
             if (window.hhSound) return;
+            @if (auth()->user()?->isAdministrador())
+            // El administrador pidió no escuchar sonidos (17-dic).
+            window.hhSound = function () {};
+            return;
+            @endif
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             const queue = [];
             let ctx = null;

@@ -567,7 +567,7 @@ class RoomAseoReactivationTest extends TestCase
         $this->actingAs($admin)->post("/habitaciones/{$room->id}/estado", ['operational_status' => 'mantencion', 'operational_note' => 'Fuga en la ducha'])->assertSessionHasNoErrors();
 
         $this->assertSame('GO 102 quedó en mantención. Motivo: Fuga en la ducha', \App\Models\StaffNotice::sole()->body);
-        $this->getJson(route('staff_notices.pending'))->assertJsonCount(1);
+        $this->getJson(route('staff_notices.pending'))->assertExactJson([]);
         $this->actingAs($host)->getJson(route('staff_notices.pending'))->assertExactJson([]);
 
         // Guardar otra vez el mismo estado no repite la alerta.

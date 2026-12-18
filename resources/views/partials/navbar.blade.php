@@ -164,7 +164,7 @@
         <a class="hh-new-btn hh-alt-btn" href="{{ route('reservations.create') }}">+ Reserva</a>
         <a class="hh-new-btn hh-alt-btn" href="https://eboleta.sii.cl/emitir/" target="hh_sii_boleta" rel="noopener" data-sii-boleta title="Abre el SII en una ventana al lado del sistema">Emitir boleta</a>
         @auth
-            @if (auth()->user()->isRecepcion() || auth()->user()->isAdministrador())
+            @if (auth()->user()->isRecepcion())
                 @include('partials.hh-sound')
                 <button type="button" id="hh-sound-btn" data-state="on" aria-label="Sonido de alarmas" title="Sonido de alarmas">🔊</button>
             @endif
@@ -322,7 +322,7 @@
         @include('partials.ending-soon-bar')
     @endif
     {{-- Soporte no recibe avisos de conversaciones (pedido del usuario, 30-nov): los revisa en Conversaciones. --}}
-    @if ((auth()->user()->isRecepcion() || auth()->user()->isAdministrador()) && ! auth()->user()->isSoporte() && ! $hhRound)
+    @if (auth()->user()->isRecepcion() && ! $hhRound)
         @include('partials.attention-bar')
     @endif
     @include('partials.id-scanner')

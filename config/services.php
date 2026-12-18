@@ -142,6 +142,7 @@ return [
 
     // Analista de ventas (IA). Sin ANTHROPIC_API_KEY la sección avisa que falta configurarla.
     'webpush' => [
+        'enabled' => env('WEBPUSH_ENABLED', false),
         'public_key' => env('WEBPUSH_PUBLIC_KEY'),
         'private_key' => env('WEBPUSH_PRIVATE_KEY'),
         'subject' => env('WEBPUSH_SUBJECT', 'mailto:hhmotel334@gmail.com'),

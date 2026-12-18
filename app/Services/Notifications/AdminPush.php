@@ -40,7 +40,8 @@ class AdminPush
 
     public static function send(string $title, string $body): void
     {
-        if (! config('services.webpush.public_key') || ! config('services.webpush.private_key')) {
+        // Apagadas a pedido del usuario (17-dic): el administrador no recibe avisos en el celular.
+        if (! config('services.webpush.enabled') || ! config('services.webpush.public_key') || ! config('services.webpush.private_key')) {
             return;
         }
 
