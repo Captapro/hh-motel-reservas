@@ -1358,6 +1358,8 @@
             let lastQuery = '';
             let timer = null;
             let autofilled = false;
+            let autofilledByPhone = false;
+            let holderFromCard = false;
             let editing = false;
 
             function showBadge(cls, html) {
@@ -1417,14 +1419,20 @@
                     const d = await r.json();
                     if (d.found) {
                         applyFound(d);
+                        autofilledByPhone = true;
                     } else {
-                        if (autofilled) {
+                        // Solo se limpia lo que vino de OTRO teléfono. Lo que salió del carnet
+                        // (o de la ficha encontrada por RUT) se queda: ahí se está agregando el teléfono.
+                        if (autofilled && autofilledByPhone && !holderFromCard) {
                             fn.value = ''; ln.value = ''; em.value = '';
                             docType.value = ''; docNumber.value = ''; hhSyncDocField();
                             hhSetNationality('Chilena'); hhSetBirthDate('');
                             autofilled = false;
                         }
-                        showBadge('nuevo', 'Cliente nuevo — no hay nadie con este número. Completa los datos.');
+                        const keepsCard = holderFromCard || docNumber.value.trim() !== '' || fn.value.trim() !== '';
+                        showBadge('nuevo', keepsCard
+                            ? 'Teléfono nuevo — no hay nadie con este número. Se guarda con los datos ya cargados.'
+                            : 'Cliente nuevo — no hay nadie con este número. Completa los datos.');
                         showEditableFields();
                     }
                 } catch (e) { /* silencioso: si falla la búsqueda, se carga a mano */ }
@@ -1487,6 +1495,7 @@
             function useFoundByRut(d) {
                 if (d.phone) { phone.value = d.phone; lastQuery = d.phone; }
                 applyFound(d);
+                autofilledByPhone = false;
                 if (!phone.value) showEditableFields(); // sin teléfono: que se pueda agregar
             }
 
@@ -1512,7 +1521,6 @@
                 }, 400);
             });
 
-            let holderFromCard = false;
             document.addEventListener('hh:id-scan', async function (e) {
                 const card = e.detail;
                 const rut = card.rut.replace('-', '');
@@ -1528,7 +1536,7 @@
                 const otherPerson = previousDoc ? (autofilled || holderFromCard) && previousDoc !== rut : holderFromCard;
                 if (otherPerson) {
                     fn.value = ''; ln.value = ''; em.value = ''; phone.value = '';
-                    lastQuery = ''; badge.hidden = true; autofilled = false;
+                    lastQuery = ''; badge.hidden = true; autofilled = false; autofilledByPhone = false;
                 }
                 holderFromCard = true;
                 fillFromCard(card);
