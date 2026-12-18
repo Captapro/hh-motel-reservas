@@ -7,6 +7,12 @@
             @csrf
             @method('DELETE')
             <input type="text" id="quitar-consumo-{{ $addon->id }}" name="reason" required minlength="5" maxlength="300" placeholder="Motivo (queda registrado)" style="flex:1; min-width:180px;">
+            @if (($combos ?? collect())->isNotEmpty())
+                <select name="replace_combo" aria-label="Reemplazar por" style="min-width:180px;">
+                    <option value="">Solo quitar (sin reemplazo)</option>
+                    @foreach ($combos as $c)<option value="{{ $c->id }}">Reemplazar por: {{ $c->name }}</option>@endforeach
+                </select>
+            @endif
             <button type="submit" class="btn" style="background:#7f1d1d; color:#fff;">Quitar y devolver al inventario</button>
         </form>
     </details>

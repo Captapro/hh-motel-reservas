@@ -2095,6 +2095,18 @@ class BookingIntegrityTest extends TestCase
         $this->delete(route('addons.destroy', [$booking->code, $paid->id]), ['reason' => 'Prueba de sobrepago'])->assertSessionHasErrors('booking');
         $this->assertSame(1, $booking->addons()->count());
 
+        // Se cargaron 3 cervezas sueltas pero el cliente pagó un pack: «Reemplazar por» deja el pago respaldado.
+        if (! Schema::hasColumn('booking_addons', 'components')) {
+            (require database_path('migrations/2026_10_27_130000_add_choice_items_to_combos.php'))->up();
+        }
+        $pack = \App\Models\Combo::create(['name' => 'Pack Brindis', 'price' => 1500, 'is_active' => true]);
+        $this->delete(route('addons.destroy', [$booking->code, $paid->id]), ['reason' => 'Era el pack, no sueltas', 'replace_combo' => $pack->id])
+            ->assertRedirect(route('reservations.show', $booking->code));
+        $this->assertNull($booking->addons()->find($paid->id));
+        $this->assertSame(1, $booking->addons()->count());
+        $this->assertSame(0, $booking->fresh()->balanceDue());
+        $paid = $booking->addons()->first();
+
         // Con el huésped adentro, administración puede dejar el precio en lo cobrado (cambio de pieza con diferencia).
         $paid->delete();
         $booking->payments()->where('amount', 1500)->delete();
@@ -2111,6 +2123,8 @@ class BookingIntegrityTest extends TestCase
         $this->delete(route('addons.destroy', [$booking->code, $extra->id]), ['reason' => 'No lo consumieron'])
             ->assertRedirect(route('reservations.show', $booking->code));
         $this->assertNull($booking->addons()->find($extra->id));
+        $expected = $booking->fresh()->balanceDue() > 0 ? 'PARCIALMENTE_PAGADA' : 'PAGADA';
+        $this->assertSame($expected, $booking->fresh()->payment_status);
 
         // Recepción no puede quitar consumos.
         $this->actingAs(User::factory()->create(['role' => 'recepcion']));
