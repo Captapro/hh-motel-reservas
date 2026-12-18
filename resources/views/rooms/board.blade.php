@@ -390,7 +390,9 @@
         html.compact:not(.chips) .section.ocupadas .card:not(.open) .eta { order:2; flex:1 1 0; min-width:0; margin:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
                 /* Lo urgente no se esconde con la tarjeta cerrada. */
         /* Saldo pendiente: etiqueta visible en todas las vistas. */
-        .card.has-balance { position:relative; margin-top:10px; }
+        /* Sin margen propio: así la tarjeta mide y se alinea igual que las demás; el espacio de la etiqueta lo reserva la grilla. */
+        .card.has-balance { position:relative; }
+        .section.ocupadas .grid { padding-top:12px; }
         .card .balance-tag { position:absolute; top:-10px; right:10px; z-index:2; display:inline-block !important; font-size:11px; font-weight:800; line-height:1.4; color:#fff; background:#dc2626; border-radius:999px; padding:2px 9px; white-space:nowrap; box-shadow:0 0 0 2px #1c1c1c; }
         .card-expand { display:none; }
         html.compact:not(.chips) .section.ocupadas .card .card-expand { display:inline-flex; align-items:center; justify-content:center; margin-left:auto; width:26px; height:22px; padding:0; border:1px solid #444; border-radius:6px; background:transparent; color:#bbb; font-size:12px; cursor:pointer; }
