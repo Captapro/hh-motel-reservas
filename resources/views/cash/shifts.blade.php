@@ -8,7 +8,7 @@
     <div class="page-head">
         <div>
             <h1>Entregas de turno</h1>
-            <p class="sub">Lo que cada anfitrión contó al recibir y al entregar su turno: productos, efectivo y cobros de la máquina. Lo contado queda como stock y punto de partida de la caja; lo que no cuadró trae la explicación de quien cerró.</p>
+            <p class="sub">Lo que cada anfitrión contó al recibir y al entregar su turno: productos, efectivo y cobros de la máquina. El stock solo lo corrigen administración y soporte: recepción informa su diferencia. Lo contado en efectivo es el punto de partida de la caja; lo que no cuadró trae la explicación de quien cerró.</p>
         </div>
         <a class="link" href="{{ route('cash.show') }}">← Volver a Caja</a>
     </div>

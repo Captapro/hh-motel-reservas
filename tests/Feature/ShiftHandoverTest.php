@@ -96,7 +96,7 @@ class ShiftHandoverTest extends TestCase
         $this->get('/caja')->assertOk()->assertDontSee('Te falta recibir el turno');
     }
 
-    public function test_a_difference_needs_a_note_and_then_becomes_the_new_count(): void
+    public function test_a_difference_needs_a_note_and_reception_only_reports_it(): void
     {
         $this->login();
 
@@ -110,13 +110,23 @@ class ShiftHandoverTest extends TestCase
 
         $handover = ShiftHandover::sole();
         $this->assertTrue($handover->has_differences);
-        $this->assertSame(8, $this->beer->fresh()->stock);
+        // Recepción solo informa la diferencia: el stock lo corrigen administración y soporte.
+        $this->assertSame(10, $this->beer->fresh()->stock);
         $this->assertSame(50000, CashMovement::balance()['saldo']); // el turno ya no mueve la caja
 
         $admin = User::factory()->create(['role' => 'administrador']);
         $this->actingAs($admin)->get('/caja-turnos')->assertOk()->assertSee('Faltan 2 cervezas')->assertSee('Turnos con diferencias (1)');
         $this->post(route('cash.shifts.review', $handover))->assertRedirect();
         $this->assertNotNull($handover->fresh()->reviewed_at);
+    }
+
+    public function test_an_administrator_count_does_fix_the_stock(): void
+    {
+        $admin = User::factory()->create(['role' => 'administrador']);
+        $this->actingAs($admin)->post('/turno/recibir', ['counts' => [$this->beer->id => 8], 'explain' => ['productos' => 'Inventario de administración']])
+            ->assertRedirect();
+
+        $this->assertSame(8, $this->beer->fresh()->stock);
     }
 
     public function test_delivering_the_shift_logs_the_host_out(): void

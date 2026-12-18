@@ -68,9 +68,10 @@ class ShiftHandoverService
     }
 
     /**
-     * Guarda el cuadre del turno. Lo contado pasa a ser la verdad: el stock
-     * queda en lo contado y el efectivo contado es el punto de partida del
-     * siguiente turno. Si algo no cuadra (productos, efectivo o, al entregar,
+     * Guarda el cuadre del turno. El efectivo contado es el punto de partida del
+     * siguiente turno. El stock NO cambia con lo que cuenta recepción: solo informa
+     * la diferencia y la corrigen administración y soporte (si cuenta un administrador,
+     * lo contado sí queda como stock). Si algo no cuadra (productos, efectivo o, al entregar,
      * los cobros de la máquina) y no está explicado, no se guarda nada: se
      * le muestra qué no cuadra para que recuente, lo arregle o lo explique.
      *
@@ -139,8 +140,13 @@ class ShiftHandoverService
                     'counted_stock' => $counted,
                 ]);
                 if ($counted !== (int) $product->stock) {
-                    AuditLog::record($user->id, 'producto.cuadre_turno', 'Product', $product->id, ['stock' => $product->stock], ['stock' => $counted, 'entrega_turno' => $handover->id]);
-                    $product->update(['stock' => $counted]);
+                    // Recepción solo informa su descuadre: el stock lo corrigen administración y soporte.
+                    if ($user->isAdministrador()) {
+                        AuditLog::record($user->id, 'producto.cuadre_turno', 'Product', $product->id, ['stock' => $product->stock], ['stock' => $counted, 'entrega_turno' => $handover->id]);
+                        $product->update(['stock' => $counted]);
+                    } else {
+                        AuditLog::record($user->id, 'producto.descuadre_turno', 'Product', $product->id, ['stock' => $product->stock], ['contado' => $counted, 'entrega_turno' => $handover->id]);
+                    }
                 }
             }
             if ($cashDiff !== 0) {
