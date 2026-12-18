@@ -14,8 +14,13 @@
     .brg tr.tot td { font-weight:800; font-size:14.5px; }
     .brg tr.sec td { font-weight:700; }
     .brg tr.line td { font-size:13px; opacity:.85; }
-    .brg tr.line td:first-child { padding-left:22px; }
+    .brg tr.line td:first-child { padding-left:29px; }
     .brg tr.warn td { color:#e5484d; font-weight:700; opacity:1; }
+    .brg .sg { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:6px; margin-right:9px; font-size:13px; font-weight:800; background:#2e2e2e; color:#ddd; }
+    .brg .sg.p { background:#14251c; color:#8fe0ad; } .brg .sg.m { background:#2a1416; color:#e88a9a; }
+    .brg .sg.w { background:#e5484d; color:#fff; } .brg .sg.e { background:#ff7918; color:#fff; }
+    .brg tr.tot:last-child td, .brg tr.tot:nth-last-child(1) td { border-top:2px solid rgba(127,127,127,.45); }
+    .brg tr.tot td:first-child small, .brg tr.tot td small { padding-left:29px; }
     .brg a { color:#ff7918; text-decoration:none; font-size:12px; }
     .brg small { display:block; opacity:.7; font-size:12px; font-weight:400; }
 </style>
@@ -25,7 +30,7 @@
         <td class="n">{{ $bm($bridge['sold']) }}</td>
     </tr>
     @foreach ($sections as [$title, $sign, $lines])
-        <tr class="sec"><td>{{ $sign === '+' ? '➕' : '➖' }} {{ $title }}</td><td class="n">{{ $sign }}{{ $bm($sum($lines)) }}</td></tr>
+        <tr class="sec"><td><span class="sg {{ $sign === '+' ? 'p' : 'm' }}">{{ $sign === '+' ? '+' : '−' }}</span>{{ $title }}</td><td class="n">{{ $sign }}{{ $bm($sum($lines)) }}</td></tr>
         @foreach ($lines as $l)
             <tr class="line">
                 <td>{{ $l['customer'] ?? '—' }} · {{ $l['why'] }}
@@ -35,7 +40,7 @@
         @endforeach
     @endforeach
     @if ($bridge['extra']->isNotEmpty())
-        <tr class="sec warn"><td>⚠ Revisar: plata de más</td><td class="n">+{{ $bm($sum($bridge['extra'])) }}</td></tr>
+        <tr class="sec warn"><td><span class="sg w">!</span>Revisar: plata de más</td><td class="n">+{{ $bm($sum($bridge['extra'])) }}</td></tr>
         @foreach ($bridge['extra'] as $l)
             <tr class="line warn">
                 <td>{{ $l['customer'] ?? '—' }} · {{ $l['why'] }}<br><a href="{{ route($bookingRoute, $l['code']) }}">{{ $l['code'] }}</a></td>
@@ -44,7 +49,7 @@
         @endforeach
     @endif
     <tr class="tot">
-        <td>= Cobrado del día <small>por día de pago{{ $bridge['byMethod']->isNotEmpty() ? ' · ' : '' }}{{ $bridge['byMethod']->map(fn ($v, $k) => $k.' '.$bm($v))->implode(' · ') }}</small></td>
+        <td><span class="sg e">=</span>Cobrado del día <small>por día de pago{{ $bridge['byMethod']->isNotEmpty() ? ' · ' : '' }}{{ $bridge['byMethod']->map(fn ($v, $k) => $k.' '.$bm($v))->implode(' · ') }}</small></td>
         <td class="n">{{ $bm($bridge['collected']) }}</td>
     </tr>
 </table>

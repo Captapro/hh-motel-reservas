@@ -8,7 +8,7 @@
         :root { color-scheme: dark; }
         * { box-sizing: border-box; }
         body { background:#111; color:#eee; font-family: -apple-system, "Segoe UI", sans-serif; margin: 0; }
-        .page-inner { max-width: 1760px; margin: 0; padding: 18px 24px 28px; }
+        .page-inner { max-width: 1500px; margin: 0 auto; padding: 18px 24px 28px; }
         .topline { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom: 14px; }
         h1 { font-size: 22px; margin:0; display:inline-block; }
         .day-label { color:#62656c; font-size:14px; margin-left:12px; }
@@ -33,12 +33,13 @@
         .kpi.out .value { color:#e88a9a; }
 
         /* Dos columnas: la plata del día | los movimientos */
-        .cols { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap:14px; align-items:start; }
-        @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+        .cols { display:grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap:16px; align-items:start; }
+        .col { display:flex; flex-direction:column; gap:16px; min-width:0; }
+        @media (max-width: 1100px) { .cols { grid-template-columns: minmax(0, 1fr); } }
         .panel { background:#1c1c1c; border:1px solid #333; border-radius:12px; padding:16px 18px; }
         .panel h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:#999; margin:0 0 4px; }
         .panel .hint { font-size:12px; color:#777; margin:0 0 10px; }
-        .panel + .panel { margin-top:16px; }
+        
 
         table.g { width:100%; border-collapse:collapse; font-size:13.5px; margin-top:8px; }
         table.g td { padding:8px 10px; border:1px solid #333; background:#1c1c1c; }
@@ -74,7 +75,7 @@
         .row1.ingreso .amt { color:#8fe0ad; }
         .row1.egreso .amt { color:#e88a9a; }
         .empty { color:#666; font-size:14px; padding: 26px 0; text-align:center; }
-        .timeline { max-height: 430px; overflow-y:auto; }
+        .timeline { max-height: 640px; overflow-y:auto; }
         details.adv { margin-top:12px; font-size:13px; }
         details.adv summary { cursor:pointer; color:#e8c76f; }
         details.adv .adv-row { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-top:1px solid #262626; }
@@ -135,12 +136,6 @@
         </div>
     </div>
 
-    <div class="panel" id="cuadre" style="margin-bottom:14px; max-width:760px;">
-        <h3>Cómo cuadra el día</h3>
-        <p class="hint">De la venta (quién usó la pieza este día) a lo cobrado (plata que entró este día).</p>
-        @include('partials.day-bridge', ['bridge' => $bridge, 'bookingRoute' => 'reservations.show'])
-    </div>
-
     @if ($pendingReceipts->isNotEmpty())
         <div class="panel pending-receipts">
             <div class="head-row">
@@ -160,6 +155,11 @@
 
     <div class="cols">
         <div class="col">
+        <div class="panel" id="cuadre">
+            <h3>Cómo cuadra el día</h3>
+            <p class="hint">De la venta (quién usó la pieza este día) a lo cobrado (plata que entró este día).</p>
+            @include('partials.day-bridge', ['bridge' => $bridge, 'bookingRoute' => 'reservations.show'])
+        </div>
             <div class="panel">
                 <h3>Cobros del día</h3>
                 @if ($collectedTotal === 0)
