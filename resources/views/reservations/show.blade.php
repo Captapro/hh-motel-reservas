@@ -733,6 +733,10 @@
                 <div class="row total"><span>Precio final (Playroom)</span><span>${{ number_format($booking->price_final, 0, ',', '.') }}</span></div>
                 @if ($booking->addonsTotal() > 0)
                     <div class="row"><span class="muted">Consumo</span><span>${{ number_format($booking->addonsTotal(), 0, ',', '.') }}</span></div>
+                    {{-- Detalle de lo que compone el consumo (quién mira la cuenta no tiene que bajar a «Consumo / extras»). --}}
+                    @foreach ($booking->addons as $line)
+                        <div class="row" style="padding-left:12px; font-size:12.5px; opacity:.8;"><span>{{ $line->description }}</span><span>${{ number_format($line->amount, 0, ',', '.') }}</span></div>
+                    @endforeach
                 @endif
                 @php $totalEstadia = $booking->price_final + $booking->addonsTotal(); @endphp
                 <div class="row grand"><span>Total de la estadía</span><span>${{ number_format($totalEstadia, 0, ',', '.') }}</span></div>
