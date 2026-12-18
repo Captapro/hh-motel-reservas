@@ -198,33 +198,33 @@ class BookingAddonController extends Controller
             if (in_array($booking->booking_status, self::CLOSED, true) && $booking->booking_status !== 'FINALIZADA') {
                 return back()->withErrors(['booking' => 'Esta reserva ya está cerrada — el consumo no se puede quitar desde aquí.']);
             }
+            // Primero se quita la línea mal cargada (y vuelve al inventario lo que ya había salido): así el
+            // reemplazo no choca con el stock que esa misma línea estaba ocupando.
+            $wasDeducted = (bool) $line->stock_deducted_at;
+            if ($wasDeducted) {
+                foreach ($line->stockNeeds() as $productId => $units) {
+                    Product::whereKey($productId)->lockForUpdate()->first()?->increment('stock', $units);
+                }
+            }
+            AuditLog::record(auth()->id(), 'reserva.consumo_quitado', 'Booking', $booking->id, $line->only(['id', 'description', 'quantity', 'amount', 'product_id', 'combo_id', 'components', 'stock_deducted_at']), ['motivo' => $validated['reason']]);
+            $description = $line->description;
+            $line->delete();
+
             // «Reemplazar por»: el cliente sí compró algo (ej. un pack) y se cargó otra cosa. Se agrega lo
             // correcto en el mismo paso, así el pago ya hecho queda respaldado y no choca con el sobrepago.
             $replacement = null;
             if (! empty($validated['replace_combo'])) {
                 $replacement = $consumption->addCombo($booking, Combo::where('is_active', true)->findOrFail($validated['replace_combo']), 1, auth()->id());
-                $booking->unsetRelation('addons');
             }
-            $soldAfter = (int) $booking->price_final + (int) $booking->addonsTotal() - (int) $line->amount;
-            if ($booking->paidAmount() > $soldAfter) {
-                // Lanzar (no `return`) para que también se deshaga el consumo de reemplazo ya agregado.
+            // Lanzar (no `return`) deshace todo: el quitado, el stock devuelto y el reemplazo.
+            if ($booking->fresh()->paidAmount() > (int) $booking->price_final + (int) $booking->addonsTotal()) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['booking' => 'Ese consumo ya está pagado: al quitarlo quedaría un sobrepago. Devuelve o corrige el pago primero, o elige «Reemplazar por» lo que sí compró.']);
             }
-
-            // Lo que ya salió del inventario vuelve; lo que estaba solo reservado se libera al borrar la línea.
-            if ($line->stock_deducted_at) {
-                foreach ($line->stockNeeds() as $productId => $units) {
-                    Product::whereKey($productId)->lockForUpdate()->first()?->increment('stock', $units);
-                }
-            }
-            AuditLog::record(auth()->id(), 'reserva.consumo_quitado', 'Booking', $booking->id, $line->only(['id', 'description', 'quantity', 'amount', 'product_id', 'combo_id', 'components', 'stock_deducted_at']), ['motivo' => $validated['reason'], 'reemplazado_por' => $replacement?->description]);
-            $description = $line->description;
-            $line->delete();
             // Sin esto una venta podía quedar «parcialmente pagada» y salirse de las ventas del tablero.
             app(\App\Services\Booking\PaymentService::class)->recalculateStatus($booking->fresh());
 
             return redirect()->route('reservations.show', $booking->code)
-                ->with('status', 'Consumo quitado: '.$description.'.'.($replacement ? ' Se cargó en su lugar: '.$replacement->description.'.' : '').($line->stock_deducted_at ? ' Se devolvió al inventario.' : ''));
+                ->with('status', 'Consumo quitado: '.$description.'.'.($replacement ? ' Se cargó en su lugar: '.$replacement->description.'.' : '').($wasDeducted ? ' Se devolvió al inventario.' : ''));
         });
     }
 }
