@@ -95,6 +95,7 @@
                 <a href="{{ route('cash.show') }}" class="today">Ir a hoy</a>
             @endunless
             <a href="{{ route('cash.show', $day->copy()->addDay()->toDateString()) }}">Día siguiente →</a>
+            <a href="{{ route('cash.daily') }}">Efectivo diario</a>
             <a href="{{ route('cash.detail', ['date' => $day->format('Y-m-d')]) }}">Detalle de ventas del día</a>
             <a href="{{ route('cash.counter.index', $day->isToday() ? [] : ['dia' => $day->toDateString()]) }}">🛒 Venta suelta</a>
             @if (auth()->user()?->isAdministrador())

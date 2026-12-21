@@ -264,6 +264,7 @@ Route::middleware(['auth', 'section'])->group(function () {
         Route::put('/claves/{accessCode}', [AccessCodeController::class, 'update'])->name('access_codes.update');
         Route::delete('/claves/{accessCode}', [AccessCodeController::class, 'destroy'])->name('access_codes.destroy');
     });
+    Route::get('/caja-efectivo', [App\Http\Controllers\CashDailyController::class, 'index'])->name('cash.daily');
     Route::get('/caja/{date?}', [CashRegisterController::class, 'show'])->name('cash.show');
     Route::get('/caja-detalle/{date?}', [DailySalesDetailController::class, 'show'])->where('date', '\d{4}-\d{2}-\d{2}')->name('cash.detail');
     Route::post('/caja', [CashRegisterController::class, 'store'])->name('cash.store');
