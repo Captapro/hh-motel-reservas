@@ -22,7 +22,7 @@ class AccessSections
         'clientes' => ['Clientes', 'admin.customers.index', ['admin.customers.*']],
         'productos' => ['Productos y combos', 'admin.products.index', ['admin.products.*', 'admin.combos.*']],
         'caja' => ['Caja', 'cash.show', ['cash.*']],
-        'ventas' => ['Ventas e historial', 'sales.monthly', ['sales.*']],
+        'ventas' => ['Ventas e historial', 'sales.daily', ['sales.*']],
         'operaciones' => ['Operaciones (aseo, rondas, mantención)', 'aseo.daily', ['aseo.*', 'shift_round.*', 'mucamas.activity*', 'rooms.inspections.*']],
         'analytics' => ['Analytics', 'admin.analytics.index', ['admin.analytics.*']],
         'opiniones' => ['Opiniones', 'admin.reviews.index', ['admin.reviews.*']],

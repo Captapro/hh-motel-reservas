@@ -8,7 +8,7 @@
         :root { color-scheme: dark; }
         * { box-sizing: border-box; }
         body { background:#111; color:#eee; font-family: -apple-system, "Segoe UI", sans-serif; margin: 0; }
-        .page-inner { max-width: 1500px; margin: 0 auto; padding: 18px 24px 28px; }
+        .page-inner { max-width: none; margin: 0; padding: 18px 24px 28px; }
         .topline { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom: 14px; }
         h1 { font-size: 22px; margin:0; display:inline-block; }
         .day-label { color:#62656c; font-size:14px; margin-left:12px; }

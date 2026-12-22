@@ -318,11 +318,11 @@ class ContadorPanelTest extends TestCase
         $this->get('/contador/cobros?mes=2026-11')->assertSeeInOrder(['206', '207']);
         // Resumen, día por día: primero el 21.
         $this->get('/contador?mes=2026-11')->assertSeeInOrder(['21/11', '22/11']);
-        // Reporte de ventas del día: la estadía más temprana primero.
+        // Detalle de ventas del día (recepción): al revés que los libros, lo último va arriba.
         $this->actingAs(User::factory()->create(['role' => 'administrador']));
         Booking::query()->update(['checked_in_at' => Carbon::parse('2026-11-22 15:00', 'America/Santiago')]);
         DB::table('bookings')->where('id', $first->id)->update(['starts_at' => '2026-11-22 09:00:00', 'ends_at' => '2026-11-22 12:00:00']);
-        $this->get('/caja-detalle/2026-11-22')->assertSeeInOrder(['HH-TEST-0001', 'HH-TEST-0002']);
+        $this->get('/caja-detalle/2026-11-22')->assertSeeInOrder(['HH-TEST-0002', 'HH-TEST-0001']);
     }
 
     public function test_the_payments_book_can_be_filtered_by_how_it_was_collected(): void

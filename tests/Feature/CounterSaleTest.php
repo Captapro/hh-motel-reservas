@@ -269,6 +269,20 @@ class CounterSaleTest extends TestCase
         $csv = $this->get(route('cash.detail', ['date' => '2026-11-29', 'export' => 'csv']))->streamedContent();
         $this->assertStringContainsString('Venta suelta (sin reserva)', $csv);
 
+        // Filtros del detalle: por medio de pago y por tipo.
+        $card = $this->get(route('cash.detail', ['date' => '2026-11-29', 'medio' => 'credito']))->assertOk()->assertSee('Detalle por medio de pago');
+        $this->assertSame([3990, ['VS-0002']], [$card->viewData('collectedTotal'), $card->viewData('rows')->pluck('code')->all()]);
+        $products = $this->get(route('cash.detail', ['date' => '2026-11-29', 'tipo' => 'productos']))->assertOk()->assertSee('Resumen por producto');
+        $this->assertSame(8480, (int) $products->viewData('lines')->sum('amount'));
+        $this->assertSame(['efectivo', 'credito'], $products->viewData('byMethod')->keys()->sortByDesc(fn ($c) => $c === 'efectivo')->values()->all());
+        $filtered = $this->get(route('cash.detail', ['date' => '2026-11-29', 'tipo' => 'productos', 'medio' => 'efectivo', 'export' => 'csv']))->streamedContent();
+        $this->assertStringContainsString('VS-0001', $filtered);
+        $this->assertStringNotContainsString('VS-0002', $filtered);
+        $this->assertCount(0, $this->get(route('cash.detail', ['date' => '2026-11-29', 'tipo' => 'playrooms']))->viewData('rows'));
+        // Lo último vendido va arriba en pantalla (VS-0001 se anotó a las 02:34, VS-0002 a las 12:00).
+        $this->assertSame(['VS-0002', 'VS-0001'], $detail->viewData('rows')->pluck('code')->all());
+        $daily->assertSeeInOrder(['data-fila', 'VS-0002', 'VS-0001'], false);
+
         $monthly = $this->get(route('sales.monthly', '2026-11'))->assertOk()->assertSee('VS-0002');
         $totals = $monthly->viewData('totals');
         $this->assertSame([8480, 8480, 8480, 0], [$totals['extras'], $totals['total'], $totals['cash_total'], $totals['rooms']]);

@@ -147,7 +147,14 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach ($bookings as $booking)
+                {{-- Estadías y ventas sueltas juntas, con lo último arriba. --}}
+                @php
+                    $entries = $bookings->map(fn ($b) => ['at' => $b->starts_at->getTimestamp(), 'booking' => $b, 'sale' => null])
+                        ->toBase()->concat($counterSales->map(fn ($s) => ['at' => $s->paid_at->getTimestamp(), 'booking' => null, 'sale' => $s])->toBase())
+                        ->sortByDesc('at');
+                @endphp
+                @foreach ($entries as $entry)
+                    @if ($booking = $entry['booking'])
                     @php
                         $cancelled = $booking->booking_status === 'CANCELADA';
                         $core = (int) $booking->addons->filter(fn ($a) => $a->isCoreExtra())->sum('amount');
@@ -175,8 +182,8 @@
                         <td><span class="pill {{ $cancelled ? 'bad' : ($balance <= 0 ? 'ok' : 'warn') }}">{{ $booking->booking_status }}</span></td>
                         <td>{{ $booking->originLabel() }}</td>
                     </tr>
-                @endforeach
-                @foreach ($counterSales as $sale)
+                    @else
+                    @php $sale = $entry['sale']; @endphp
                     <tr data-fila>
                         <td>{{ $sale->paid_at->timezone('America/Santiago')->format('H:i') }}</td>
                         <td><a class="code" href="{{ route('cash.counter.index', ['dia' => $day->toDateString()]) }}#{{ $sale->code }}">{{ $sale->code }}</a></td>
@@ -195,6 +202,7 @@
                         <td><span class="pill ok">VENTA SUELTA</span></td>
                         <td>Mostrador</td>
                     </tr>
+                    @endif
                 @endforeach
                 @if ($bookings->isEmpty() && $counterSales->isEmpty())
                     <tr class="zero"><td colspan="15" style="text-align:center;padding:12px;">Sin reservas asignadas a este día</td></tr>

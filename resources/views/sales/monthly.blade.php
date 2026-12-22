@@ -144,7 +144,8 @@
     <div class="table-wrap"><table>
         <thead><tr><th>Fecha</th><th class="n">Hab. vendidas</th><th class="n">Alojamiento</th><th class="n">Extras</th><th class="n">Extras core</th><th class="n">Venta total</th><th class="n">Tarjeta</th><th class="n">Efectivo</th><th class="n">Transferencia</th><th class="n">Otro</th><th class="n">Cobrado</th></tr></thead>
         <tbody>
-        @foreach ($daily as $r)
+        {{-- Lo último arriba; los días que aún no llegan y no tienen nada no se listan. --}}
+        @foreach ($daily->filter(fn ($d) => $d['date']->toDateString() <= now('America/Santiago')->toDateString() || $d['rooms'] || $d['cash_total'])->reverse() as $r)
             <tr class="{{ $r['rooms'] === 0 && $r['cash_total'] === 0 ? 'zero' : '' }} {{ $r['date']->isWeekend() ? 'weekend' : '' }} {{ $r['date']->isToday() ? 'today' : '' }}">
                 <td><a href="{{ route('sales.daily', $r['date']->toDateString()) }}">{{ ucfirst($r['date']->locale('es')->isoFormat('ddd D')) }}</a></td>
                 <td class="n">{{ $r['rooms'] }}</td>
@@ -273,7 +274,8 @@
     <div class="table-wrap scroll-detail"><table id="detail-table">
         <thead><tr><th class="n">N°</th><th>Fecha</th><th>Reserva</th><th>Documento</th><th>N° voucher</th><th>N° boleta</th><th>Tipo</th><th>Detalle</th><th class="n">Cant.</th><th>Cliente</th><th>RUT / documento</th><th>Nacionalidad</th><th class="n">Edad</th><th>Hab.</th><th>Categoría</th><th class="n">Pers.</th><th>Entrada</th><th>Salida</th><th class="n">Horas</th><th>Tarifa</th><th class="n">Precio</th><th>Pago</th><th>Turno</th><th>Registró</th><th>Origen</th><th>Faltan</th></tr></thead>
         <tbody>
-        @forelse ($detail as $r)
+        {{-- La última venta arriba; el N° y el orden interno de cada una no cambian (el CSV va igual que el Excel). --}}
+        @forelse ($detail->groupBy('code')->reverse()->flatten(1) as $r)
             <tr class="{{ $r['kind'] === 'EXTRAS' ? 'extra' : '' }}" data-missing="{{ count($r['missing']) ? 1 : 0 }}" data-booking="{{ $r['code'] }}" @if ($r['kind'] !== 'VENTA SUELTA') data-sale="{{ $r['code'] }}" title="Ver el detalle completo" @endif>
                 <td class="n">{{ $r['n'] }}</td>
                 <td>{{ $r['date']->format('d/m') }}</td>
