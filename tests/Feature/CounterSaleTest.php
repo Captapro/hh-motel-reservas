@@ -233,7 +233,10 @@ class CounterSaleTest extends TestCase
         $sale = CounterSale::sole();
         $this->assertSame(3, $this->gin->fresh()->stock);
 
-        $this->actingAs($this->recepcion)->post(route('cash.counter.void', $sale), ['reason' => 'Me equivoqué'])->assertForbidden();
+        // Pasadas 48 horas, el anfitrión ya no puede anular.
+        $this->travel(49)->hours();
+        $this->actingAs($this->recepcion)->post(route('cash.counter.void', $sale), ['reason' => 'Me equivoqué'])->assertSessionHasErrors('void');
+        $this->travel(-49)->hours();
         $this->actingAs($this->admin)->post(route('cash.counter.void', $sale), ['reason' => ''])->assertSessionHasErrors('reason');
         $this->actingAs($this->admin)->post(route('cash.counter.void', $sale), ['reason' => 'Cargada dos veces'])->assertSessionHasNoErrors();
 
@@ -345,5 +348,22 @@ class CounterSaleTest extends TestCase
         $this->assertSame('VS-0001', $row['counter_sale']->code);
         $day = $data['days']->first(fn ($d) => $d['day']->toDateString() === '2026-11-29');
         $this->assertSame([4490, 4490], [$day['machine'], $day['system']]);
+    }
+
+    public function test_reception_fixes_a_wrong_entry_with_a_reason(): void
+    {
+        // Solo queda 1 sangría y ya se entregaron 2: sin marcarlo no deja, marcándolo sí.
+        $this->sangria->update(['stock' => 1]);
+        $order = ['quantities' => [$this->sangria->id => 2]];
+        $this->sell($this->recepcion, $order)->assertSessionHasErrors('items');
+        $this->sell($this->recepcion, $order + ['delivered' => 1])->assertSessionHasErrors('items');
+        $this->sell($this->recepcion, $order + ['delivered' => 1, 'notes' => 'Se entregaron dos'])->assertSessionHasNoErrors();
+        $this->assertSame(0, $this->sangria->fresh()->stock);
+
+        // Al anular vuelve solo lo que de verdad se había descontado.
+        $sale = CounterSale::sole();
+        $this->actingAs($this->recepcion)->post(route('cash.counter.void', $sale), ['reason' => 'No era eso'])->assertSessionHasNoErrors();
+        $this->assertSame(1, $this->sangria->fresh()->stock);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'venta_suelta.sin_stock']);
     }
 }

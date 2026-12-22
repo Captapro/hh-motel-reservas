@@ -10,7 +10,7 @@ class ActivityLabels
     /** Grupos para filtrar: nombre => prefijos de acción. */
     public const GROUPS = [
         'reservas' => ['Reservas y cupones', ['reserva.', 'cupon.']],
-        'pagos' => ['Pagos y devoluciones', ['pago.']],
+        'pagos' => ['Pagos, ventas y devoluciones', ['pago.', 'venta_suelta.']],
         'claves' => ['Claves de puertas', ['claves.']],
         'cuentas' => ['Cuentas, personal y accesos', ['cuenta.', 'personal.', 'accesos.', 'turno.', 'ronda.']],
         'habitaciones' => ['Habitaciones y aseo', ['habitacion.', 'operacion.']],
@@ -19,7 +19,7 @@ class ActivityLabels
     ];
 
     /** Acciones que conviene mirar con lupa: se cuentan por persona. */
-    public const SENSITIVE = ['claves.ver', 'claves.cambiar', 'claves.borrar', 'reserva.eliminar', 'reserva.corregir_venta', 'reserva.corregir_horas', 'pago.devolver', 'pago.devolver_parcial', 'pago.cobro_de_mas', 'reserva.consumo_quitado', 'cupon.quitado_sin_respaldo', 'cuenta.crear', 'cuenta.editar', 'cuenta.eliminar', 'accesos.editar', 'personal.eliminar'];
+    public const SENSITIVE = ['claves.ver', 'claves.cambiar', 'claves.borrar', 'reserva.eliminar', 'reserva.corregir_venta', 'reserva.corregir_horas', 'pago.devolver', 'pago.devolver_parcial', 'pago.cobro_de_mas', 'reserva.consumo_quitado', 'reserva.consumo_sin_stock', 'reserva.cobro_tras_cierre', 'pago.anular_registro', 'venta_suelta.anular', 'venta_suelta.sin_stock', 'cupon.quitado_sin_respaldo', 'cuenta.crear', 'cuenta.editar', 'cuenta.eliminar', 'accesos.editar', 'personal.eliminar'];
 
     private const LABELS = [
         'accesos.editar' => 'Cambió los accesos por perfil',
@@ -33,6 +33,8 @@ class ActivityLabels
         'reserva.expirar' => 'Venció una reserva', 'reserva.mantener_retencion' => 'Mantuvo una reserva retenida', 'reserva.instrucciones_pago_enviadas' => 'Envió instrucciones de pago',
         'reserva.corregir_horas' => 'Corrigió las horas reales', 'reserva.corregir_venta' => 'Corrigió el precio de una venta',
         'reserva.consumo_agregar' => 'Agregó un consumo', 'reserva.consumo_desde_planilla' => 'Cargó un consumo de planilla', 'reserva.consumo_entregado' => 'Entregó un consumo', 'reserva.consumo_quitado' => 'Quitó un consumo',
+        'reserva.consumo_sin_stock' => 'Registró algo entregado sin stock', 'reserva.cobro_tras_cierre' => 'Agregó un cobro a una venta cerrada', 'pago.anular_registro' => 'Anuló un cobro mal anotado',
+        'venta_suelta.crear' => 'Registró una venta suelta', 'venta_suelta.anular' => 'Anuló una venta suelta', 'venta_suelta.sin_stock' => 'Vendió sin stock en el sistema',
         'pago.registrar' => 'Registró un pago', 'pago.registrar_desde_planilla' => 'Cargó un pago de planilla', 'pago.mercadopago' => 'Pago de Mercado Pago', 'pago.documento' => 'Cargó un documento de pago',
         'pago.devolver' => 'Devolvió un pago', 'pago.devolver_parcial' => 'Devolvió parte de un pago', 'pago.cobro_de_mas' => 'Registró un cobro de más',
         'cupon.aplicado_despues' => 'Aplicó un cupón después', 'cupon.eliminar' => 'Eliminó un cupón', 'cupon.quitado_sin_respaldo' => 'Quitó un cupón sin respaldo', 'cupon.respaldo_foto' => 'Subió el respaldo de un cupón',

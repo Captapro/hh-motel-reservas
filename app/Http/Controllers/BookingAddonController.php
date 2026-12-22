@@ -11,6 +11,7 @@ use App\Models\Room;
 use App\Services\Booking\AvailabilityChecker;
 use App\Services\Booking\ConsumptionService;
 use App\Services\Pricing\RateRuleResolver;
+use App\Support\CorrectionWindow;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -111,12 +112,12 @@ class BookingAddonController extends Controller
                 // expirada, no llegó) no tienen estadía que cobrar.
                 $motivo = trim((string) ($validated['reason'] ?? ''));
                 $cobroTrasCierre = $booking->booking_status === 'FINALIZADA'
-                    && auth()->user()?->isAdministrador()
+                    && CorrectionWindow::allows(auth()->user(), $booking->starts_at)
                     && $motivo !== '';
 
                 if (in_array($booking->booking_status, self::CLOSED, true) && ! $cobroTrasCierre) {
                     return back()->withErrors(['booking' => $booking->booking_status === 'FINALIZADA'
-                        ? 'La reserva está finalizada: solo un administrador puede agregarle un cobro, y tiene que escribir el motivo.'
+                        ? 'La reserva está finalizada: para agregarle un cobro hay que escribir el motivo. Pasadas '.CorrectionWindow::HOURS.' horas, solo un administrador.'
                         : 'Esta reserva ya está cerrada — no se le puede agregar más consumo.']);
                 }
                 if (! $booking->checked_in_at) {
@@ -134,16 +135,16 @@ class BookingAddonController extends Controller
                         $consumption->addProduct($booking, Product::findOrFail($productId), $qty, auth()->id());
                     }
                 } elseif ($type === 'combo' && $id) {
-                    $consumption->addCombo($booking, Combo::findOrFail($id), $quantity, auth()->id(), (array) request()->input("combo_choices.$id", []));
+                    $consumption->addCombo($booking, Combo::findOrFail($id), $quantity, auth()->id(), (array) request()->input("combo_choices.$id", []), delivered: $cobroTrasCierre);
                 } elseif ($type === 'product' && $id) {
-                    $consumption->addProduct($booking, Product::findOrFail($id), $quantity, auth()->id());
+                    $consumption->addProduct($booking, Product::findOrFail($id), $quantity, auth()->id(), delivered: $cobroTrasCierre);
                 } else {
                     $consumption->addCustom($booking, $validated['description'], (int) $validated['amount'], auth()->id());
                 }
 
                 if ($cobroTrasCierre) {
                     AuditLog::record(auth()->id(), 'reserva.cobro_tras_cierre', 'Booking', $booking->id,
-                        ['descripcion' => $validated['description'] ?? null, 'monto' => $validated['amount'] ?? null],
+                        ['descripcion' => $validated['description'] ?? null, 'monto' => $validated['amount'] ?? null, 'item' => $type ? "$type:$id" : null],
                         ['motivo' => $motivo]);
 
                     return $this->toPaymentIfOwed($booking, 'Cobro agregado a una reserva ya finalizada. Queda registrado quién lo hizo y por qué.');
@@ -168,7 +169,7 @@ class BookingAddonController extends Controller
     }
 
     /**
-     * Quitar un consumo mal cargado (solo administración): por ejemplo, cervezas anotadas para
+     * Quitar un consumo mal cargado (administración, o anfitrión dentro del plazo): por ejemplo, cervezas anotadas para
      * «cuadrar» una diferencia que en realidad era otro cobro (caso 305, 14-nov). Pide motivo,
      * devuelve al inventario lo que se había descontado y deja el antes en la bitácora. No se
      * puede si la reserva ya está cerrada, ni si lo pagado quedaría mayor que lo vendido
@@ -177,7 +178,7 @@ class BookingAddonController extends Controller
     public function destroy(Request $request, string $code, int $addon, ConsumptionService $consumption): RedirectResponse
     {
         $validated = $request->validate(
-            ['reason' => ['required', 'string', 'min:5', 'max:300'], 'replace_combo' => ['nullable', 'integer']],
+            ['reason' => ['required', 'string', 'min:5', 'max:300'], 'replace_combo' => ['nullable', 'integer'], 'replace' => ['nullable', 'regex:/^(combo|product):\d+$/']],
             ['reason.required' => 'Escribe el motivo para quitar el consumo.', 'reason.min' => 'Escribe el motivo para quitar el consumo.'],
         );
 
@@ -194,7 +195,10 @@ class BookingAddonController extends Controller
             $booking = Booking::where('code', $code)->lockForUpdate()->firstOrFail();
             $line = $booking->addons()->whereKey($addon)->firstOrFail();
 
-            // Una venta finalizada sí se puede regularizar (ruta solo de administración).
+            if (! CorrectionWindow::allows(auth()->user(), $booking->starts_at)) {
+                return back()->withErrors(['booking' => 'Pasaron más de '.CorrectionWindow::HOURS.' horas: este consumo lo corrige un administrador.']);
+            }
+            // Una venta finalizada sí se puede regularizar.
             if (in_array($booking->booking_status, self::CLOSED, true) && $booking->booking_status !== 'FINALIZADA') {
                 return back()->withErrors(['booking' => 'Esta reserva ya está cerrada — el consumo no se puede quitar desde aquí.']);
             }
@@ -213,18 +217,28 @@ class BookingAddonController extends Controller
             // «Reemplazar por»: el cliente sí compró algo (ej. un pack) y se cargó otra cosa. Se agrega lo
             // correcto en el mismo paso, así el pago ya hecho queda respaldado y no choca con el sobrepago.
             $replacement = null;
+            [$type, $id] = array_pad(explode(':', $validated['replace'] ?? ''), 2, null);
             if (! empty($validated['replace_combo'])) {
-                $replacement = $consumption->addCombo($booking, Combo::where('is_active', true)->findOrFail($validated['replace_combo']), 1, auth()->id());
+                [$type, $id] = ['combo', $validated['replace_combo']];
+            }
+            if ($type === 'combo') {
+                $replacement = $consumption->addCombo($booking, Combo::where('is_active', true)->findOrFail($id), 1, auth()->id(), delivered: true);
+            } elseif ($type === 'product') {
+                $replacement = $consumption->addProduct($booking, Product::where('is_active', true)->findOrFail($id), 1, auth()->id(), delivered: true);
             }
             // Lanzar (no `return`) deshace todo: el quitado, el stock devuelto y el reemplazo.
             if ($booking->fresh()->paidAmount() > (int) $booking->price_final + (int) $booking->addonsTotal()) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['booking' => 'Ese consumo ya está pagado: al quitarlo quedaría un sobrepago. Devuelve o corrige el pago primero, o elige «Reemplazar por» lo que sí compró.']);
+                throw \Illuminate\Validation\ValidationException::withMessages(['booking' => 'Ese consumo ya está pagado: al quitarlo quedaría un sobrepago. Anula o devuelve el cobro primero, o elige «Reemplazar por» lo que sí compró.']);
             }
             // Sin esto una venta podía quedar «parcialmente pagada» y salirse de las ventas del tablero.
             app(\App\Services\Booking\PaymentService::class)->recalculateStatus($booking->fresh());
 
-            return redirect()->route('reservations.show', $booking->code)
-                ->with('status', 'Consumo quitado: '.$description.'.'.($replacement ? ' Se cargó en su lugar: '.$replacement->description.'.' : '').($wasDeducted ? ' Se devolvió al inventario.' : ''));
+            $message = 'Consumo quitado: '.$description.'.'.($replacement ? ' Se cargó en su lugar: '.$replacement->description.'.' : '').($wasDeducted ? ' Se devolvió al inventario.' : '');
+
+            // Con reemplazo puede quedar una diferencia por cobrar: se pasa directo a anotarla.
+            return $replacement
+                ? $this->toPaymentIfOwed($booking, $message)
+                : redirect()->route('reservations.show', $booking->code)->with('status', $message);
         });
     }
 }

@@ -253,6 +253,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::post('/reservas/{code}/pagos/{payment}/devolver', [PaymentRefundController::class, 'store'])->middleware('role:administrador')->name('payments.refund');
     Route::post('/reservas/{code}/pagos/{payment}/fecha', [PaymentDateController::class, 'update'])->middleware('role:administrador')->name('payments.date');
     Route::post('/reservas/{code}/pagos/{payment}/medio', [App\Http\Controllers\PaymentMethodCorrectionController::class, 'update'])->middleware('role:administrador')->name('payments.method');
+    Route::post('/reservas/{code}/pagos/{payment}/anular', [App\Http\Controllers\PaymentEntryVoidController::class, 'store'])->name('payments.void_entry');
     Route::put('/pagos/{payment}/documento', [PaymentDocumentController::class, 'update'])->name('payments.document');
     Route::get('/resumen-mensual/{month?}', [MonthlySalesController::class, 'show'])->name('sales.monthly');
     Route::get('/claves', [AccessCodeController::class, 'index'])->name('access_codes.index');
@@ -271,7 +272,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     // Venta suelta / mostrador (productos y packs sin reserva). Nombre cash.* = sección Caja.
     Route::get('/venta-suelta', [CounterSaleController::class, 'index'])->name('cash.counter.index');
     Route::post('/venta-suelta', [CounterSaleController::class, 'store'])->middleware('throttle:30,1,cash.counter.store')->name('cash.counter.store');
-    Route::post('/venta-suelta/{sale}/anular', [CounterSaleController::class, 'void'])->whereNumber('sale')->middleware('role:administrador')->name('cash.counter.void');
+    Route::post('/venta-suelta/{sale}/anular', [CounterSaleController::class, 'void'])->whereNumber('sale')->name('cash.counter.void');
     Route::get('/caja-turnos', [ShiftHandoverController::class, 'index'])->middleware('role:administrador')->name('cash.shifts');
     Route::post('/caja-turnos/{handover}/revisada', [ShiftHandoverController::class, 'review'])->middleware('role:administrador')->name('cash.shifts.review');
     Route::get('/aseo/semana/{date?}', [AseoSummaryController::class, 'week'])->name('aseo.week');
@@ -321,7 +322,7 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::post('/reservas/{code}/pago', [PaymentController::class, 'store'])->name('payments.store');
     Route::post('/reservas/{code}/consumo', [BookingAddonController::class, 'store'])->name('addons.store');
     Route::post('/reservas/{code}/hora-adicional', [BookingAddonController::class, 'extraHour'])->name('addons.extra-hour');
-    Route::delete('/reservas/{code}/consumo/{addon}', [BookingAddonController::class, 'destroy'])->whereNumber('addon')->middleware('role:administrador')->name('addons.destroy');
+    Route::delete('/reservas/{code}/consumo/{addon}', [BookingAddonController::class, 'destroy'])->whereNumber('addon')->name('addons.destroy');
     // Destino del QR del pase: lleva a lo que falta (cobrar el saldo y el check-in) según el estado.
     Route::get('/reservas/{code}/validar', [BookingCheckInController::class, 'validatePass'])->name('bookings.validate');
     Route::get('/reservas/{code}/checkin', [BookingCheckInController::class, 'show'])->name('bookings.checkin.show');

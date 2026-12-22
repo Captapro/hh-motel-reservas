@@ -613,11 +613,18 @@
             {{-- Cobro después del cierre: el cliente pagó algo (horas de más, un
                  consumo) cuando la reserva ya estaba finalizada. Sin esto la plata
                  quedaba cobrada en la máquina y sin anotar en ninguna parte. --}}
-            @if (auth()->user()->isAdministrador() && $booking->booking_status === 'FINALIZADA')
+            @if (\App\Support\CorrectionWindow::allows(auth()->user(), $booking->starts_at) && $booking->booking_status === 'FINALIZADA')
                 <details style="margin:0 0 12px;" @if ($errors->has('booking') || $errors->has('reason')) open @endif>
-                    <summary style="display:inline-block; cursor:pointer; padding:8px 14px; border:1px solid #ff7918; border-radius:8px; background:#fff; color:#c2410c; font-size:13px; font-weight:700;">Agregar cobro después del cierre (administrador)</summary>
+                    <summary style="display:inline-block; cursor:pointer; padding:8px 14px; border:1px solid #ff7918; border-radius:8px; background:#fff; color:#c2410c; font-size:13px; font-weight:700;">Agregar venta o cobro que faltó</summary>
                     <form method="POST" action="{{ route('addons.store', $booking->code) }}" style="display:grid; gap:10px; margin-top:10px; max-width:460px;">
                         @csrf
+                        <label style="font-size:12px;">Producto o pack<br>
+                            <select name="item" style="width:100%;" onchange="var f=this.form, libre=!this.value; ['description','amount'].forEach(function(n){ f[n].required=libre; f[n].closest('label').hidden=!libre; });">
+                                <option value="">Otro cobro (escribir)</option>
+                                @foreach ($combos ?? [] as $c)<option value="combo:{{ $c->id }}">{{ $c->name }} · ${{ number_format($c->price, 0, ',', '.') }}</option>@endforeach
+                                @foreach ($products ?? [] as $p)<option value="product:{{ $p->id }}">{{ $p->name }} · ${{ number_format($p->price, 0, ',', '.') }}</option>@endforeach
+                            </select>
+                        </label>
                         <label style="font-size:12px;">Qué se cobró<br>
                             <input type="text" name="description" required maxlength="255" value="{{ old('description') }}" placeholder="Ej.: 3 horas adicionales" style="width:100%;">
                         </label>
@@ -627,7 +634,7 @@
                         <label style="font-size:12px;">Motivo<br>
                             <input type="text" name="reason" required minlength="5" maxlength="300" value="{{ old('reason') }}" placeholder="Ej.: se vendieron 3 h más, voucher 206" style="width:100%;">
                         </label>
-                        <button type="submit" class="col-btn">Agregar cobro</button>
+                        <button type="submit" class="col-btn">Agregar</button>
                     </form>
                     @foreach (['description', 'amount', 'reason', 'booking'] as $field)
                         @error($field)<div class="delay-late" style="font-size:12px; margin-top:6px;">{{ $message }}</div>@enderror
@@ -789,6 +796,16 @@
                                     @if (filled($payment->receipt_number))<span>Boleta <b>{{ $payment->receipt_number }}</b></span>@endif
                                     <button type="button" class="pay-doc-edit" onclick="this.closest('.pay-block').querySelector('.pay-docs').hidden = false; this.hidden = true;">✎ Corregir</button>
                                 </div>
+                            @endif
+                            @if ($payment->status === 'aprobado' && ! $payment->mercadoPagoOperation() && ! $booking->quote_id && \App\Support\CorrectionWindow::allows(auth()->user(), $payment->created_at))
+                                <details style="margin-top:8px;">
+                                    <summary style="cursor:pointer;color:#c47a7a;font-size:12.5px;">Anular este cobro (mal anotado)</summary>
+                                    <form method="POST" action="{{ route('payments.void_entry', ['code' => $booking->code, 'payment' => $payment]) }}" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;" onsubmit="return confirm('¿Anular este cobro? Solo se borra el registro, no se devuelve dinero.');">
+                                        @csrf
+                                        <input name="reason" required minlength="5" maxlength="300" placeholder="Motivo (queda registrado)" style="flex:1;min-width:160px;">
+                                        <button type="submit">Anular cobro</button>
+                                    </form>
+                                </details>
                             @endif
                             @if ($payment->status === 'aprobado' && auth()->user()?->isAdministrador())
                                 <details class="pay-refund" style="margin-top:8px;">

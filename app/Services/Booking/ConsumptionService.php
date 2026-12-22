@@ -14,9 +14,13 @@ class ConsumptionService
 {
     public function __construct(private PaymentService $paymentService) {}
 
-    public function addProduct(Booking $booking, Product $product, int $quantity, ?int $userId): BookingAddon
+    /**
+     * $delivered: es una corrección de algo que ya se entregó -- no puede frenarse porque el
+     * inventario diga que no queda; se descuenta lo que haya y el faltante queda en la bitácora.
+     */
+    public function addProduct(Booking $booking, Product $product, int $quantity, ?int $userId, bool $delivered = false): BookingAddon
     {
-        return DB::transaction(function () use ($booking, $product, $quantity, $userId) {
+        return DB::transaction(function () use ($booking, $product, $quantity, $userId, $delivered) {
             // Bloqueo de fila: si dos recepcionistas descuentan el mismo producto
             // a la vez, la segunda transacción espera y ve el stock ya actualizado
             // — misma lógica que la reserva de habitaciones, a menor escala.
@@ -27,7 +31,7 @@ class ConsumptionService
             $deductNow = $booking->checked_in_at !== null;
             $free = $locked->stock - $this->reservedUnits($locked->id);
 
-            if ($locked->track_inventory && $free < $quantity) {
+            if ($locked->track_inventory && $free < $quantity && ! $delivered) {
                 $available = match (true) {
                     $free <= 0 => 'no queda stock',
                     $free === 1 => 'solo queda 1 unidad',
@@ -37,7 +41,7 @@ class ConsumptionService
             }
 
             if ($locked->track_inventory && $deductNow) {
-                $locked->decrement('stock', $quantity);
+                $this->takeStock($booking, $locked, $quantity, $userId);
             }
 
             $addon = BookingAddon::create([
@@ -61,9 +65,9 @@ class ConsumptionService
      *                                                                     elección: [combo_item_id => [product_id => cantidad]] por el total vendido
      *                                                                     (ej. 2 packs de "2 bebidas a elegir" = 4 bebidas repartidas entre sabores).
      */
-    public function addCombo(Booking $booking, Combo $combo, int $quantity, ?int $userId, array $choices = [], ?int $upsellOfferId = null): BookingAddon
+    public function addCombo(Booking $booking, Combo $combo, int $quantity, ?int $userId, array $choices = [], ?int $upsellOfferId = null, bool $delivered = false): BookingAddon
     {
-        return DB::transaction(function () use ($booking, $combo, $quantity, $userId, $choices, $upsellOfferId) {
+        return DB::transaction(function () use ($booking, $combo, $quantity, $userId, $choices, $upsellOfferId, $delivered) {
             [$needs, $picked] = $this->comboNeeds($combo, $quantity, $choices);
 
             // Bloquear los productos en un orden estable (por id) para evitar
@@ -75,7 +79,7 @@ class ConsumptionService
                 $locked = Product::lockForUpdate()->findOrFail($productId);
                 $lockedProducts[$productId] = $locked;
                 $free = $locked->stock - $this->reservedUnits($locked->id);
-                if ($locked->track_inventory && $free < $needed) {
+                if ($locked->track_inventory && $free < $needed && ! $delivered) {
                     $available = match (true) {
                         $free <= 0 => 'no queda stock',
                         $free === 1 => 'solo queda 1 unidad',
@@ -88,7 +92,7 @@ class ConsumptionService
             if ($deductNow) {
                 foreach ($needs as $productId => $needed) {
                     if ($lockedProducts[$productId]->track_inventory) {
-                        $lockedProducts[$productId]->decrement('stock', $needed);
+                        $this->takeStock($booking, $lockedProducts[$productId], $needed, $userId);
                     }
                 }
             }
@@ -115,6 +119,18 @@ class ConsumptionService
 
             return $addon;
         });
+    }
+
+    /** Descuenta hasta lo que haya (nunca queda negativo) y anota lo que faltó. */
+    private function takeStock(Booking $booking, Product $product, int $units, ?int $userId): void
+    {
+        $take = min($units, max(0, (int) $product->stock));
+        if ($take > 0) {
+            $product->decrement('stock', $take);
+        }
+        if ($take < $units) {
+            AuditLog::record($userId, 'reserva.consumo_sin_stock', 'Booking', $booking->id, null, ['producto' => $product->name, 'faltante' => $units - $take]);
+        }
     }
 
     /**

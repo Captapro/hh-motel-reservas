@@ -64,7 +64,7 @@ class CounterSaleService
                     continue;
                 }
                 $free = $product->stock - $this->consumption->reservedUnits($product->id);
-                if ($free < $needed) {
+                if ($free < $needed && empty($data['delivered'])) {
                     $available = match (true) {
                         $free <= 0 => 'no queda stock',
                         $free === 1 => 'solo queda 1 unidad',
@@ -73,9 +73,18 @@ class CounterSaleService
                     throw new InsufficientStockException("{$product->name}: {$available}, se necesitan {$needed}.");
                 }
             }
+            // Con «ya se entregó» se descuenta lo que haya, sin dejar el stock negativo.
+            $short = [];
             foreach ($needs as $productId => $needed) {
-                if ($locked[$productId]->track_inventory) {
-                    $locked[$productId]->decrement('stock', $needed);
+                if (! $locked[$productId]->track_inventory) {
+                    continue;
+                }
+                $take = min($needed, max(0, (int) $locked[$productId]->stock));
+                if ($take > 0) {
+                    $locked[$productId]->decrement('stock', $take);
+                }
+                if ($take < $needed) {
+                    $short[$productId] = $needed - $take;
                 }
             }
 
@@ -130,6 +139,9 @@ class CounterSaleService
             foreach ($items as $item) {
                 $sale->items()->create($item + ['stock_deducted_at' => now()]);
             }
+            if ($short) {
+                AuditLog::record($userId, 'venta_suelta.sin_stock', 'CounterSale', $sale->id, null, ['faltante' => $short, 'motivo' => $data['notes']]);
+            }
 
             AuditLog::record($userId, 'venta_suelta.crear', 'CounterSale', $sale->id, null, $sale->load('items')->toArray());
 
@@ -137,7 +149,7 @@ class CounterSaleService
         });
     }
 
-    /** Anular (solo administración, con motivo): devuelve al inventario lo que salió. */
+    /** Anular (con motivo): devuelve al inventario lo que salió. */
     public function void(CounterSale $sale, string $reason, ?int $userId): CounterSale
     {
         return DB::transaction(function () use ($sale, $reason, $userId) {
@@ -146,11 +158,19 @@ class CounterSaleService
                 return $sale;
             }
 
+            // Lo que nunca se descontó (venta sin stock) no puede «volver» al anular.
+            $short = AuditLog::where('action', 'venta_suelta.sin_stock')->where('entity_type', 'CounterSale')->where('entity_id', $sale->id)->first()?->new_value['faltante'] ?? [];
+
             $back = [];
             foreach ($sale->items->whereNotNull('stock_deducted_at') as $item) {
                 /** @var CounterSaleItem $item */
                 foreach ($item->stockNeeds() as $productId => $units) {
                     $back[$productId] = ($back[$productId] ?? 0) + $units;
+                }
+            }
+            foreach ($short as $productId => $units) {
+                if (isset($back[$productId])) {
+                    $back[$productId] = max(0, $back[$productId] - $units);
                 }
             }
             ksort($back);

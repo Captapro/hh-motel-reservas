@@ -227,6 +227,11 @@
             </div>
         @endif
 
+        <label style="display:flex; gap:8px; align-items:flex-start; margin:10px 0; font-size:13px; cursor:pointer;">
+            <input type="checkbox" name="delivered" id="cs-delivered" value="1" @checked(old('delivered')) style="width:auto; margin-top:2px;">
+            <span><b>Ya se entregó</b> aunque el sistema diga que no queda (corrige un error). Escribe en la nota qué pasó.</span>
+        </label>
+
         <div class="bar">
             <span class="sum" id="cs-sum">Nada seleccionado</span>
             <button type="submit" class="submit" id="cs-submit" disabled>Registrar venta</button>
@@ -264,7 +269,7 @@
                             <td class="n">{{ $m($sale->amount) }}</td>
                             <td>
                                 {{ $sale->registeredBy?->name ?? '—' }}
-                                @if (! $sale->isVoided() && auth()->user()?->isAdministrador())
+                                @if (! $sale->isVoided() && \App\Support\CorrectionWindow::allows(auth()->user(), $sale->paid_at))
                                     <details class="void">
                                         <summary>Anular</summary>
                                         <form method="POST" action="{{ route('cash.counter.void', $sale) }}" onsubmit="return confirm('¿Anular la venta {{ $sale->code }}? Lo vendido vuelve al inventario.');">
@@ -337,6 +342,21 @@
             }
             form.querySelectorAll('input[name=payment_method_id]').forEach((r) => r.addEventListener('change', syncMethod));
             syncMethod();
+
+            // «Ya se entregó»: habilita agotados y topes de stock.
+            const delivered = document.getElementById('cs-delivered');
+            const stockLimits = inputs.map(i => ({ i, max: i.max, off: i.disabled }));
+            function applyDelivered() {
+                stockLimits.forEach(({ i, max, off }) => {
+                    i.max = delivered.checked ? 20 : max;
+                    i.disabled = ! delivered.checked && off;
+                    i.parentElement.querySelectorAll('button').forEach(b => { b.disabled = i.disabled; });
+                });
+                if (delivered.checked && showOut) { showOut.checked = true; showOut.dispatchEvent(new Event('change')); }
+                refresh();
+            }
+            delivered.addEventListener('change', applyDelivered);
+            if (delivered.checked) setTimeout(applyDelivered, 0);
 
             // Buscador, categorías y agotados: solo esconden, lo elegido no se pierde.
             const search = document.getElementById('cs-search');

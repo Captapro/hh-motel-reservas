@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Services\Payments\MachineVoucher;
 use App\Services\Payments\VoucherNumber;
 use App\Services\Sales\CounterSaleService;
+use App\Support\CorrectionWindow;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -20,7 +21,7 @@ use Illuminate\View\View;
 /**
  * Venta suelta / mostrador: vender productos o packs sin reserva ni Playroom
  * (ej. un gin en recepción a las 2 AM). Recepción y administración la
- * registran con su cobro; solo administración la anula, con motivo.
+ * registran con su cobro y la anulan con motivo (el anfitrión, dentro de 48 horas).
  */
 class CounterSaleController extends Controller
 {
@@ -114,6 +115,11 @@ class CounterSaleController extends Controller
         }
 
         $notes = trim((string) ($validated['notes'] ?? '')) ?: null;
+        // Ya se entregó pero el inventario dice que no queda: se vende igual, explicando qué pasó.
+        $delivered = $request->boolean('delivered');
+        if ($delivered && mb_strlen((string) $notes) < 5) {
+            return back()->withInput()->withErrors(['items' => 'Escribe en la nota por qué se vende sin stock en el sistema.']);
+        }
         try {
             $sale = $service->create($products, $combos, (array) $request->input('combo_choices', []), $method, [
                 'request_token' => $validated['request_token'],
@@ -123,6 +129,7 @@ class CounterSaleController extends Controller
                 'voucher_number' => $voucher ?: null,
                 'receipt_number' => trim((string) ($validated['receipt_number'] ?? '')) ?: null,
                 'paid_at' => $paidAt,
+                'delivered' => $delivered,
             ], auth()->id());
         } catch (InsufficientStockException $e) {
             return back()->withInput()->withErrors(['items' => $e->getMessage()]);
@@ -144,6 +151,9 @@ class CounterSaleController extends Controller
         );
         if ($sale->isVoided()) {
             return back()->withErrors(['void' => 'Esa venta ya estaba anulada.']);
+        }
+        if (! CorrectionWindow::allows($request->user(), $sale->paid_at)) {
+            return back()->withErrors(['void' => 'Pasaron más de '.CorrectionWindow::HOURS.' horas: esta venta la anula un administrador.']);
         }
         $service->void($sale, $validated['reason'], auth()->id());
 

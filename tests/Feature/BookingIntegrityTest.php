@@ -2126,9 +2126,36 @@ class BookingIntegrityTest extends TestCase
         $expected = $booking->fresh()->balanceDue() > 0 ? 'PARCIALMENTE_PAGADA' : 'PAGADA';
         $this->assertSame($expected, $booking->fresh()->payment_status);
 
-        // Recepción no puede quitar consumos.
+        // Recepción corrige dentro de 48 horas y siempre con motivo; después, solo administración.
         $this->actingAs(User::factory()->create(['role' => 'recepcion']));
-        $this->delete(route('addons.destroy', [$booking->code, $paid->id]), ['reason' => 'No debería poder'])->assertForbidden();
+        $this->travelTo($booking->starts_at->copy()->addHours(49));
+        $this->delete(route('addons.destroy', [$booking->code, $paid->id]), ['reason' => 'Pasó el plazo'])->assertSessionHasErrors('booking');
+        $this->assertNotNull($booking->addons()->find($paid->id));
+        $this->travelTo($booking->starts_at->copy()->addHours(2));
+        $this->delete(route('addons.destroy', [$booking->code, $paid->id]), ['reason' => ''])->assertSessionHasErrors('reason');
+
+        $this->travelTo($booking->payments()->where('status', 'aprobado')->first()->created_at->copy()->addHour());
+        foreach (['2026_08_20_090001_add_loyalty_card_to_customers_table.php', '2026_09_22_020000_add_blacklist_to_customers_and_segment_rules.php', '2026_09_22_030000_add_window_and_stars_to_customer_segment_rules.php'] as $file) {
+            (require database_path('migrations/'.$file))->up();
+        }
+        $this->get(route('reservations.show', $booking->code))->assertOk()
+            ->assertSee('Quitar este consumo')->assertSee('Agregar venta o cobro que faltó')->assertSee('Anular este cobro')
+            ->assertDontSee('Devolver este pago');
+
+        // Anula un cobro mal anotado: deja de sumar y queda el motivo.
+        $entry = $booking->payments()->where('status', 'aprobado')->first();
+        $before = $booking->fresh()->paidAmount();
+        $this->post(route('payments.void_entry', [$booking->code, $entry]), ['reason' => ''])->assertSessionHasErrors('reason');
+        $this->post(route('payments.void_entry', [$booking->code, $entry]), ['reason' => 'Anotado en la reserva equivocada'])->assertSessionHasNoErrors();
+        $this->assertSame($before - (int) $entry->amount, $booking->fresh()->paidAmount());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'pago.anular_registro', 'entity_id' => (string) $booking->id]);
+
+        // Agrega lo que faltó a la venta cerrada eligiendo el producto, aunque el sistema diga que no queda.
+        $beer->update(['stock' => 0]);
+        $count = $booking->addons()->count();
+        $this->post(route('addons.store', $booking->code), ['item' => 'product:'.$beer->id, 'reason' => 'Se entregó y no se anotó'])->assertSessionHasNoErrors();
+        $this->assertSame($count + 1, $booking->addons()->count());
+        $this->assertSame(0, (int) $beer->fresh()->stock);
     }
 
     public function test_room_marked_occupied_by_hand_is_not_sellable(): void
