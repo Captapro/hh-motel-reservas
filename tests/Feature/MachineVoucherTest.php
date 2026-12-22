@@ -3,12 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Models\CounterSale;
 use App\Models\Customer;
 use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\Room;
 use App\Models\RoomCategory;
 use App\Models\User;
+use App\Services\Payments\MachineVoucher;
+use App\Services\Payments\MercadoPagoHistory;
 use App\Services\Payments\VoucherNumber;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
@@ -37,6 +40,7 @@ class MachineVoucherTest extends TestCase
         $this->assertSame('sqlite', DB::connection()->getDriverName());
         $this->travelTo(Carbon::parse('2026-11-21 18:00', 'UTC'));
         Cache::flush();
+        CounterSale::forgetTableCheck();
         config(['services.mercadopago.access_token' => 'TEST-token']);
         foreach ([
             '0001_01_01_000000_create_users_table.php',
@@ -69,6 +73,7 @@ class MachineVoucherTest extends TestCase
             '2026_09_15_233000_add_voucher_receipt_to_payments.php',
             '2026_09_29_100000_add_request_token_to_payments.php',
             '2026_11_11_170000_add_checkout_regularized_to_bookings.php',
+            '2026_11_30_120000_create_counter_sales_tables.php',
         ] as $migration) {
             (require database_path('migrations/'.$migration))->up();
         }
@@ -98,6 +103,13 @@ class MachineVoucherTest extends TestCase
             'price_final' => 40000,
             'checked_in_at' => now(),
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        // La prueba siguiente puede no crear la tabla de ventas sueltas.
+        CounterSale::forgetTableCheck();
+        parent::tearDown();
     }
 
     /** Cobro de la máquina hecho hace $minutes minutos. */
@@ -214,5 +226,29 @@ class MachineVoucherTest extends TestCase
         $this->withSession(['voucher_aviso' => ['ok' => true, 'text' => 'Escribe V36 en el voucher de $40.000 (cobrado a las 17:46).']])
             ->get("/reservas/{$this->booking->code}/pago")
             ->assertOk()->assertDontSee('Escribe V36 en el voucher')->assertSee('se completa solo');
+    }
+
+    public function test_a_second_counter_sale_is_matched_with_its_own_charge(): void
+    {
+        $this->machine($this->charge(1, 3000, 60), $this->charge(2, 4490));
+        $this->counterSale(3000, '1', 60);
+        $sale = $this->counterSale(4490, null, 2);
+
+        $notice = app(MachineVoucher::class)->forCounterSale($sale->load('paymentMethod'), null);
+
+        $this->assertTrue($notice['ok'], $notice['text']);
+        $this->assertSame('2', $sale->fresh()->voucher_number);
+        $rows = app(MercadoPagoHistory::class)->machineCharges(now()->subDay(), now());
+        $this->assertSame([true, true], $rows->pluck('in_system')->all());
+        $this->assertEqualsCanonicalizing([['vs1'], ['vs2']], $rows->pluck('payment_ids')->all());
+    }
+
+    private function counterSale(int $amount, ?string $voucher, int $minutes): CounterSale
+    {
+        return CounterSale::create([
+            'request_token' => (string) Str::uuid(), 'status' => CounterSale::VIGENTE,
+            'total' => $amount, 'amount' => $amount, 'payment_method_id' => $this->debito->id,
+            'voucher_number' => $voucher, 'paid_at' => now()->subMinutes($minutes),
+        ]);
     }
 }

@@ -22,7 +22,7 @@ class MercadoPagoHistory
 
     private const MAX_PAGES = 20;
 
-    private const MATCH_MINUTES = 20;
+    private const MATCH_MINUTES = 60;
 
     private const STATUS = [
         'approved' => 'Aprobado', 'rejected' => 'Rechazado', 'refunded' => 'Devuelto', 'charged_back' => 'Contracargo',
@@ -254,8 +254,10 @@ class MercadoPagoHistory
         return CounterSale::paidBetween($from, $to, ['paymentMethod', 'items'])
             ->filter(fn (CounterSale $c) => in_array($c->paymentMethod?->code, ['debito', 'credito'], true))
             ->map(function (CounterSale $c) {
-                $p = (new Payment)->forceFill(['id' => 'vs'.$c->id, 'booking_id' => null, 'voucher_number' => $c->voucher_number,
-                    'amount' => (int) $c->amount, 'created_at' => $c->paid_at]);
+                // Sin esto Eloquent convierte el id "vs3" en 0: todas las ventas sueltas
+                // quedaban con el mismo id y solo la primera se podía cruzar.
+                $p = (new Payment)->setIncrementing(false)->forceFill(['id' => 'vs'.$c->id, 'booking_id' => null,
+                    'voucher_number' => $c->voucher_number, 'amount' => (int) $c->amount, 'created_at' => $c->paid_at]);
                 $p->setRelation('booking', null);
                 $p->setRelation('counterSale', $c);
 
