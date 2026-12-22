@@ -85,10 +85,14 @@
 <body>
     @include('partials.navbar')
     <div class="page-inner">
+    {{-- El anfitrión ve solo el registro del día: ni historial, ni cuadros de totales, ni planilla. --}}
+    @php $host = (bool) auth()->user()?->isRecepcion(); @endphp
+    @unless ($host)
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;">
         <a href="{{ route('sales.daily') }}" style="padding:7px 14px;border-radius:7px;background:#ff7918;color:#111;font-weight:600;font-size:13px;text-decoration:none;">Venta de hoy</a>
         <a href="{{ route('sales.monthly') }}" style="padding:7px 14px;border-radius:7px;background:#1c1c1c;border:1px solid #333;color:#eee;font-size:13px;text-decoration:none;">Historial de ventas</a>
     </div>
+    @endunless
     @php
         $money = fn ($n) => '$'.number_format((int) $n, 0, ',', '.');
         $groupOf = fn ($name) => match (true) {
@@ -106,7 +110,9 @@
     <div class="topline">
         <div>
             <h1>Venta del día — {{ ucfirst($day->locale('es')->isoFormat('dddd D [de] MMMM')) }}</h1>
+            @unless ($host)
             <p class="sub" style="margin-bottom:0;">Estadías que empiezan este día, solo las pagadas completas cuentan como venta · <a href="{{ route('sales.monthly', $day->format('Y-m')) }}">ver el mes completo →</a> · <a href="{{ route('cash.show', $day->toDateString()) }}">ver la caja de este día →</a>@if (auth()->user()?->isAdministrador()) · <a href="{{ route('admin.past_sales.create') }}">+ cargar venta de planilla</a>@endif</p>
+            @endunless
         </div>
         <div class="nav-day">
             <a href="{{ route('sales.daily', $day->copy()->subDay()->toDateString()) }}">← Día anterior</a>
@@ -117,12 +123,15 @@
         </div>
     </div>
 
+    @unless ($host)
     <div class="cards" style="margin-top:14px;">
         <div class="card count" tabindex="0" data-tip="Estadías del día con su pago completo. No cuenta canceladas, vencidas ni las que aún tienen saldo por pagar."><div class="label">Playrooms vendidos</div><div class="value">{{ $live->count() }}</div></div>
         <div class="card revenue" tabindex="0" data-tip="Suma, de las estadías vendidas del día, del precio final (ya con descuentos) más los extras pagados, y las ventas sueltas del día (productos sin reserva)."><div class="label">Venta total</div><div class="value">{{ $money($revenue) }}</div></div>
         <div class="card collected" tabindex="0" data-tip="Pagos aprobados recibidos por las estadías de este día, aunque se hayan cobrado antes por adelantado, más las ventas sueltas del día. Incluye también las que aún tienen saldo."><div class="label">Cobrado de esas ventas</div><div class="value">{{ $money($collected) }}</div></div>
         <div class="card pending" tabindex="0" data-tip="Lo que falta por pagar de las estadías activas del día: precio + extras − lo ya cobrado (nunca menos de 0)."><div class="label">Pendiente</div><div class="value">{{ $money($pending) }}</div></div>
     </div>
+
+    @endunless
 
     <div class="sec-label">Registro del día</div>
     @if ($bookings->isNotEmpty() || $counterSales->isNotEmpty())
@@ -226,7 +235,7 @@
     @if ($cancelledCount > 0)
         <p class="sub">{{ $cancelledCount }} {{ Str::plural('reserva', $cancelledCount) }} cancelada{{ $cancelledCount > 1 ? 's' : '' }} ese día — no se cuenta en los totales, aparece atenuada en la tabla.</p>
     @endif
-    @if ($planilla->isNotEmpty())
+    @if (! $host && $planilla->isNotEmpty())
         @php
             $pLabels = ['alojamiento' => 'Alojamiento', 'hora_extra' => 'Hora extra', 'persona_adicional' => 'Persona adicional', 'servicios' => 'Otro extra core', 'extras' => 'Extra', 'fraccionado' => 'Pago fraccionado'];
             $pStays = $planilla->where('sale_type', 'ALOJAMIENTO');

@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\Room;
 use App\Models\RoomCategory;
 use App\Models\User;
+use App\Support\AccessSections;
 use App\Services\Booking\ConsumptionService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -100,6 +101,7 @@ class CounterSaleTest extends TestCase
             '2026_11_11_170000_add_checkout_regularized_to_bookings.php',
             '2026_09_11_100000_create_cash_movements_table.php',
             '2026_11_30_120000_create_counter_sales_tables.php',
+            '2026_10_23_200000_create_access_permissions_table.php',
         ] as $file) {
             (require database_path('migrations/'.$file))->up();
         }
@@ -289,6 +291,24 @@ class CounterSaleTest extends TestCase
         $this->assertSame(4490, $totals['cash']['Efectivo']);
         $this->assertSame(3990, $totals['cash']['Tarjeta']);
         $this->assertSame(8480, $monthly->viewData('history')->firstWhere('source', 'sistema')['extras']);
+    }
+
+    public function test_reception_only_sees_the_register_of_the_day_in_sales(): void
+    {
+        DB::table('access_permissions')->updateOrInsert(['role' => 'recepcion', 'section' => 'ventas'], ['allowed' => true]);
+        AccessSections::forget();
+        $this->sell($this->recepcion)->assertSessionHasNoErrors();
+
+        $this->actingAs($this->recepcion)->get(route('sales.daily', '2026-11-29'))->assertOk()
+            ->assertSee('Registro del día')->assertSee('VS-0001')
+            ->assertDontSee('<div class="cards"', false)->assertDontSee('Historial de ventas')->assertDontSee('ver el mes completo');
+        $this->get(route('sales.monthly', '2026-11'))->assertRedirect(route('sales.daily'));
+        $this->get(route('sales.monthly', ['month' => '2026-11', 'export' => 'csv']))->assertRedirect(route('sales.daily'));
+
+        // Administración sigue viendo todo.
+        $this->actingAs($this->admin)->get(route('sales.daily', '2026-11-29'))->assertOk()->assertSee('<div class="cards"', false)->assertSee('Historial de ventas');
+        $this->get(route('sales.monthly', '2026-11'))->assertOk();
+        AccessSections::forget();
     }
 
     public function test_the_accountant_sees_counter_sales_in_summary_and_books(): void

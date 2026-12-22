@@ -31,8 +31,14 @@ class MonthlySalesController extends Controller
         };
     }
 
-    public function show(Request $request, ?string $month = null): View|StreamedResponse
+    public function show(Request $request, ?string $month = null): View|StreamedResponse|\Illuminate\Http\RedirectResponse
     {
+        // El anfitrión ve solo el registro del día: el historial (totales del mes y
+        // proyecciones, también en sus descargas) es de administración.
+        if ($request->user()?->isRecepcion()) {
+            return redirect()->route('sales.daily');
+        }
+
         $first = $month && preg_match('/^\d{4}-\d{2}$/', $month)
             ? Carbon::createFromFormat('Y-m-d', $month.'-01', self::TZ)->startOfDay()
             : now(self::TZ)->startOfMonth();
