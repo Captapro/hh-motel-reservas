@@ -42,6 +42,23 @@ class ClosingExtensionTest extends TestCase
         RateRuleWindow::create(['rate_rule_id' => $this->hot->id, 'weekday' => 0, 'start_time' => '10:30:00', 'end_time' => '22:30:00', 'wraps_midnight' => false]);
     }
 
+    public function test_closing_early_blocks_stays_after_that_hour(): void
+    {
+        $day = now()->addWeek(); // domingo
+        $this->travelTo($day->copy()->setTime(12, 0));
+        $rates = fn () => new \App\Services\Pricing\RateRuleResolver;
+        $from = $day->copy()->setTime(20, 0);
+        $this->assertNotNull($rates()->resolve($from->copy()->subHour(), $from->copy()->addHour()));
+
+        ClosingExtension::create(['rate_rule_id' => \App\Models\RateRule::first()->id, 'from_at' => $from, 'until_at' => $day->copy()->addDay()->setTime(10, 30), 'kind' => 'adelanto']);
+
+        $this->assertNull($rates()->resolve($from->copy()->subHour(), $from->copy()->addHour()));
+        $this->assertNull($rates()->resolve($from->copy(), $from->copy()->addHour()));
+        $this->assertNotNull($rates()->resolve($from->copy()->subHours(2), $from->copy()));
+        $this->assertSame('20:00', $rates()->currentStatus($from->copy()->subHour())['closes_at']->format('H:i'));
+        $this->assertNull($rates()->currentStatus($from->copy()->addHour()));
+    }
+
     private function extend(string $until): ClosingExtension
     {
         return ClosingExtension::create([

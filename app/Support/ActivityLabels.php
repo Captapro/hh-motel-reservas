@@ -22,7 +22,7 @@ class ActivityLabels
     public const SENSITIVE = ['claves.ver', 'claves.cambiar', 'claves.borrar', 'reserva.eliminar', 'reserva.corregir_venta', 'reserva.corregir_horas', 'pago.devolver', 'pago.devolver_parcial', 'pago.cobro_de_mas', 'reserva.consumo_quitado', 'reserva.consumo_sin_stock', 'reserva.cobro_tras_cierre', 'pago.anular_registro', 'venta_suelta.anular', 'venta_suelta.sin_stock', 'cupon.quitado_sin_respaldo', 'cuenta.crear', 'cuenta.editar', 'cuenta.eliminar', 'accesos.editar', 'personal.eliminar'];
 
     private const LABELS = [
-        'accesos.editar' => 'Cambió los accesos por perfil',
+        'accesos.editar' => 'Cambió los accesos por perfil', 'cierre.adelantar' => 'Adelantó el cierre',
         'cuenta.crear' => 'Creó una cuenta', 'cuenta.editar' => 'Editó una cuenta', 'cuenta.eliminar' => 'Eliminó una cuenta', 'cuenta.cambiar_clave' => 'Cambió una contraseña',
         'personal.crear' => 'Agregó personal', 'personal.editar' => 'Editó personal', 'personal.eliminar' => 'Eliminó personal',
         'turno.crear' => 'Creó un turno', 'turno.editar' => 'Editó un turno', 'turno.eliminar' => 'Eliminó un turno',

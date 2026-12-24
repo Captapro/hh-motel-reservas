@@ -118,7 +118,7 @@ class ReservationController extends Controller
             'windows' => $windows,
             'closingExtensions' => ClosingExtension::where('until_at', '>', now())
                 ->get(['from_at', 'until_at'])
-                ->map(fn (ClosingExtension $e) => ['from' => $e->from_at->valueOf(), 'until' => $e->until_at->valueOf()])
+                ->map(fn (ClosingExtension $e) => ['from' => $e->from_at->valueOf(), 'until' => $e->until_at->valueOf(), 'closed' => $e->kind === 'adelanto'])
                 ->values(),
             'products' => $products,
             'combos' => $combos,

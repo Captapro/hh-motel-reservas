@@ -12,6 +12,32 @@
     <p class="sub">Extiende el cierre de una tarifa por una sola vez (un domingo, un feriado, un fin de semana largo). Mientras dura, recepción y el sitio de reservas aceptan estadías hasta la nueva hora; al pasar, vuelve solo el horario normal. Las estadías cortas por cierre también se corren.</p>
 
     <div class="card" style="margin-bottom:18px;">
+        <strong>Cerrar antes (por una vez)</strong>
+        <p class="hint" style="margin:6px 0 0;">Por ejemplo, Nochebuena hasta las 20:00. Recepción y el sitio no aceptan estadías en ese tramo; lo ya reservado no se cancela solo.</p>
+        <form method="POST" action="{{ route('admin.closing_extensions.store') }}" style="margin-top:12px;">
+            @csrf
+            <input type="hidden" name="modo" value="adelanto">
+            <div class="row2">
+                <div>
+                    <label>Cerrar desde</label>
+                    <input type="datetime-local" name="from_at" value="{{ old('from_at', now()->setTime(20, 0)->format('Y-m-d\TH:i')) }}" required>
+                </div>
+                <div>
+                    <label>Volver a abrir</label>
+                    <input type="datetime-local" name="until_at" value="{{ old('until_at', now()->addDay()->setTime(10, 30)->format('Y-m-d\TH:i')) }}" required>
+                </div>
+            </div>
+            <div style="margin-top:12px;">
+                <label>Motivo (opcional)</label>
+                <input type="text" name="reason" maxlength="160" placeholder="Ej.: Nochebuena">
+            </div>
+            <div class="actions" style="margin-top:16px;">
+                <button class="btn" type="submit">Cerrar antes</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
         <strong>Extender un cierre</strong>
         <form method="POST" action="{{ route('admin.closing_extensions.store') }}" style="margin-top:12px;">
             @csrf
@@ -97,8 +123,8 @@
                 <tbody>
                     @foreach ($upcoming as $ext)
                         <tr>
-                            <td>{{ $ext->rateRule?->name }}</td>
-                            <td>{{ ($ext->kind ?? 'cierre') === 'tarifa' ? 'Cobra esta tarifa' : 'Extiende el cierre' }}</td>
+                            <td>{{ $ext->kind === 'adelanto' ? 'Todas' : $ext->rateRule?->name }}</td>
+                            <td>{{ ['tarifa' => 'Cobra esta tarifa', 'adelanto' => 'Cierra antes'][$ext->kind] ?? 'Extiende el cierre' }}</td>
                             <td>{{ $ext->from_at->format('d-m H:i') }}</td>
                             <td><strong>{{ $ext->until_at->format('d-m H:i') }}</strong></td>
                             <td>{{ $ext->reason }}</td>

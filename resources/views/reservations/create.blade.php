@@ -1182,7 +1182,10 @@
         // formulario, no solo después con el rechazo del backend.
         const HH_WINDOWS = @json($windows);
         // Cierres extendidos por una vez (admin → Horario especial), en ms.
-        const HH_EXTENSIONS = @json($closingExtensions ?? []);
+        const HH_SPECIAL = @json($closingExtensions ?? []);
+        const HH_EXTENSIONS = HH_SPECIAL.filter((e) => !e.closed);
+        // Cierres adelantados: dentro de ese tramo no se atiende.
+        const HH_CLOSED = HH_SPECIAL.filter((e) => e.closed);
 
         function hhTimeToMinutes(hhmm) {
             const parts = hhmm.split(':');
@@ -1192,6 +1195,7 @@
         // Misma ventana que cubre un instante dado — espejo de
         // RateRuleResolver::findWindowCovering() en el backend.
         function hhFindWindowCovering(point) {
+            if (HH_CLOSED.some((e) => point.getTime() >= e.from && point.getTime() < e.until)) return null;
             const ext = HH_EXTENSIONS.find((e) => point.getTime() >= e.from && point.getTime() < e.until);
             if (ext) return { ext: true, until: ext.until };
             const weekday = point.getDay();
@@ -1228,6 +1232,7 @@
         // así una hora de inicio válida pero con una duración que se pasa del
         // cierre también queda bloqueada, no solo el punto de partida.
         function hhRangeFullyCovered(startDate, endDate) {
+            if (HH_CLOSED.some((e) => e.from < endDate.getTime() && e.until > startDate.getTime())) return false;
             let cursor = new Date(startDate.getTime());
             let guard = 0;
             while (cursor.getTime() < endDate.getTime() && guard < 10) {

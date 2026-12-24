@@ -32,6 +32,17 @@ class RateRuleResolver
     /** @var array<string, Collection<int, RateRule>> */
     private array $candidates = [];
 
+    /** @var ?Collection<int, ClosingExtension> */
+    private ?Collection $earlyClosings = null;
+
+    /** Primer cierre adelantado (admin → Horario especial) que se cruza con el rango. */
+    private function earlyClosingBetween(Carbon $from, Carbon $to): ?ClosingExtension
+    {
+        $this->earlyClosings ??= ClosingExtension::where('kind', 'adelanto')->orderBy('from_at')->get();
+
+        return $this->earlyClosings->first(fn (ClosingExtension $c) => $c->from_at->lt($to) && $c->until_at->gt($from));
+    }
+
     private function overrideFor(string $date): ?CalendarOverride
     {
         if (! array_key_exists($date, $this->overrides)) {
@@ -63,7 +74,8 @@ class RateRuleResolver
     private function withExtensions(Collection $rules, string $date): Collection
     {
         $day = Carbon::parse($date);
-        $extensions = ClosingExtension::where('from_at', '<', $day->copy()->addDay()->endOfDay())
+        $extensions = ClosingExtension::where('kind', '!=', 'adelanto')
+            ->where('from_at', '<', $day->copy()->addDay()->endOfDay())
             ->where('until_at', '>', $day->copy()->startOfDay())
             ->get();
 
@@ -117,6 +129,10 @@ class RateRuleResolver
 
     public function resolve(Carbon $startsAt, Carbon $endsAt): ?RateRule
     {
+        if ($this->earlyClosingBetween($startsAt, $endsAt)) {
+            return null;
+        }
+
         $override = $this->overrideFor($startsAt->toDateString());
         if ($override) {
             $rule = $override->forcedRateRule;
@@ -144,6 +160,22 @@ class RateRuleResolver
      * @return array{rate_rule: RateRule, closes_at: Carbon}|null
      */
     public function currentStatus(Carbon $now): ?array
+    {
+        if ($this->earlyClosingBetween($now, $now->copy()->addSecond())) {
+            return null;
+        }
+
+        $status = $this->regularStatus($now);
+        // Si hoy se cierra antes, la hora de cierre que se muestra y se cobra es esa.
+        if ($status && ($closing = $this->earlyClosingBetween($now, $status['closes_at']))) {
+            $status['closes_at'] = $closing->from_at->copy()->setTimezone(config('app.timezone'));
+        }
+
+        return $status;
+    }
+
+    /** @return array{rate_rule: RateRule, closes_at: Carbon}|null */
+    private function regularStatus(Carbon $now): ?array
     {
         $override = $this->overrideFor($now->toDateString());
         if ($override && $override->forcedRateRule) {

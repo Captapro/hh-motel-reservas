@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Booking;
 use App\Models\ClosingExtension;
 use App\Models\RateRule;
 use App\Services\Pricing\RateRuleResolver;
@@ -36,6 +37,10 @@ class ClosingExtensionController extends Controller
     {
         if ($request->input('modo') === 'tarifa') {
             return $this->storeRate($request);
+        }
+
+        if ($request->input('modo') === 'adelanto') {
+            return $this->storeEarlyClosing($request);
         }
 
         $data = $request->validate([
@@ -81,6 +86,43 @@ class ClosingExtensionController extends Controller
 
         return redirect()->route('admin.closing_extensions.index')
             ->with('status', "Cierre extendido: {$rule->name} atiende hasta ".$until->format('d-m H:i').' (cierre normal '.$from->format('H:i').').');
+    }
+
+    /** Cerrar antes de la hora por una vez (ej.: Nochebuena hasta las 20:00). Vale para todas las tarifas. */
+    private function storeEarlyClosing(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'from_at' => ['required', 'date'],
+            'until_at' => ['required', 'date'],
+            'reason' => ['nullable', 'string', 'max:160'],
+        ]);
+
+        $tz = config('app.timezone');
+        $from = Carbon::parse($data['from_at'], $tz);
+        $until = Carbon::parse($data['until_at'], $tz);
+
+        if ($until->lte($from) || $until->gt($from->copy()->addHours(72)) || $until->lte(now())) {
+            return back()->withInput()->withErrors(['until_at' => 'Revisa las horas: la reapertura va después del cierre, en el futuro y hasta 72 horas después.']);
+        }
+        $ruleId = RateRule::where('is_active', true)->orderByDesc('priority')->value('id');
+
+        $closing = ClosingExtension::create([
+            'rate_rule_id' => $ruleId,
+            'from_at' => $from,
+            'until_at' => $until,
+            'reason' => $data['reason'] ?? null,
+            'kind' => 'adelanto',
+            'created_by' => auth()->id(),
+        ]);
+        AuditLog::record(auth()->id(), 'cierre.adelantar', 'ClosingExtension', $closing->id, null, $closing->toArray());
+
+        // Lo ya reservado no se toca: se avisa para llamar al cliente.
+        $affected = Booking::whereNotIn('booking_status', ['CANCELADA', 'EXPIRADA', 'NO_SHOW', 'FINALIZADA'])
+            ->where('starts_at', '<', $until)->where('ends_at', '>', $from)->orderBy('starts_at')->pluck('code');
+
+        return redirect()->route('admin.closing_extensions.index')
+            ->with('status', 'Cierre adelantado: no se atiende desde '.$from->format('d-m H:i').' hasta '.$until->format('d-m H:i').'.'
+                .($affected->isEmpty() ? ' No hay reservas en ese horario.' : ' Ojo, hay reservas en ese horario: '.$affected->implode(', ').'.'));
     }
 
     /** Cobrar una tarifa en un horario elegido (ej.: tarifa HOT un lunes), sin tocar sus horarios fijos. */
