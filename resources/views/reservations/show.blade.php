@@ -966,6 +966,7 @@
                                 <div class="addon-grid">
                                     @foreach ($items as $product)
                                         <div class="addon-tile {{ $product->isOutOfStock() ? 'out' : ($product->isLowStock() ? 'low' : '') }}" data-name="{{ mb_strtolower($product->name) }}">
+                                            @include('partials.product-thumb')
                                             <div class="addon-name">{{ $product->name }}</div>
                                             <div class="addon-meta">
                                                 <span class="addon-price">${{ number_format($product->price, 0, ',', '.') }}</span>

@@ -118,6 +118,7 @@
                     @foreach ($items as $product)
                         <div class="prod-row">
                             <div>
+                                @include('partials.product-thumb')
                                 <div class="name">{{ $product->name }}</div>
                                 <div class="price">
                                     ${{ number_format($product->price, 0, ',', '.') }}

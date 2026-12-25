@@ -270,6 +270,8 @@ Route::middleware(['auth', 'section'])->group(function () {
     Route::get('/caja-detalle/{date?}', [DailySalesDetailController::class, 'show'])->where('date', '\d{4}-\d{2}-\d{2}')->name('cash.detail');
     Route::post('/caja', [CashRegisterController::class, 'store'])->name('cash.store');
     // Venta suelta / mostrador (productos y packs sin reserva). Nombre cash.* = sección Caja.
+    // Miniaturas de productos: solo para el equipo con sesión.
+    Route::get('/productos-foto/{product}', [App\Http\Controllers\ProductPhotoController::class, 'show'])->name('products.photo');
     Route::get('/venta-suelta', [CounterSaleController::class, 'index'])->name('cash.counter.index');
     Route::post('/venta-suelta', [CounterSaleController::class, 'store'])->middleware('throttle:30,1,cash.counter.store')->name('cash.counter.store');
     Route::post('/venta-suelta/{sale}/anular', [CounterSaleController::class, 'void'])->whereNumber('sale')->name('cash.counter.void');

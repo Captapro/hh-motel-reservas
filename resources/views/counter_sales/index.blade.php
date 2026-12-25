@@ -174,6 +174,7 @@
                 <div class="cs-grid">
                     @foreach ($items as $product)
                         <div class="cs-tile {{ $product->isOutOfStock() ? 'out' : ($product->isLowStock() ? 'low' : '') }}" data-name="{{ mb_strtolower($product->name) }}">
+                            @include('partials.product-thumb')
                             <div class="cs-name">{{ $product->name }}</div>
                             <div class="cs-meta">
                                 <span class="cs-price">{{ $m($product->price) }}</span>

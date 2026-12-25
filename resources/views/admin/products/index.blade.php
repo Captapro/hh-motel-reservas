@@ -14,7 +14,7 @@
                 @foreach ($products as $product)
                     <tr>
                         <td>{{ $product->category ?? '—' }}</td>
-                        <td>{{ $product->name }}</td>
+                        <td><span style="display:flex; align-items:center; gap:10px;">@include('partials.product-thumb', ['size' => 40]){{ $product->name }}</span></td>
                         <td>${{ number_format($product->price, 0, ',', '.') }}</td>
                         <td>
                             @if (! $product->track_inventory)

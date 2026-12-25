@@ -4,7 +4,7 @@
     <h1>{{ $product->exists ? 'Editar producto' : 'Nuevo producto' }}</h1>
     <p class="sub">{{ $product->exists ? $product->name : 'Agregar al catálogo de consumo' }}</p>
 
-    <form method="POST" action="{{ $product->exists ? route('admin.products.update', $product) : route('admin.products.store') }}">
+    <form method="POST" enctype="multipart/form-data" action="{{ $product->exists ? route('admin.products.update', $product) : route('admin.products.store') }}">
         @csrf
         @if ($product->exists) @method('PUT') @endif
 
@@ -45,6 +45,13 @@
                 <input type="number" name="low_stock_threshold" min="0" value="{{ old('low_stock_threshold', $product->low_stock_threshold ?? 5) }}">
             </div>
         </div>
+
+        <label>Foto de referencia (opcional)</label>
+        @if ($thumb = $product->exists ? $product->thumbUrl() : null)
+            <img src="{{ $thumb }}" alt="" style="max-width:160px; border-radius:8px; display:block; margin:6px 0;">
+            <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="remove_photo" value="1" style="width:auto;"> Quitar foto</label>
+        @endif
+        <input type="file" name="photo" accept="image/*">
 
         <label>Estado</label>
         <select name="is_active">
