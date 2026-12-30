@@ -971,7 +971,7 @@
                                             <div class="addon-meta">
                                                 <span class="addon-price">${{ number_format($product->price, 0, ',', '.') }}</span>
                                                 @if ($product->track_inventory)
-                                                    <span class="addon-stock">{{ $product->isOutOfStock() ? 'Agotado' : $product->stock.' disp.' }}</span>
+                                                    <span class="addon-stock">{{ $product->isOutOfStock() ? 'Agotado' : (auth()->user()?->isAdministrador() ? $product->stock.' disp.' : 'Disponible') }}</span>
                                                 @endif
                                             </div>
                                             <div class="qty">

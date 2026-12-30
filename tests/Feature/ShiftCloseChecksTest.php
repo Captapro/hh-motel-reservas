@@ -242,6 +242,49 @@ class ShiftCloseChecksTest extends TestCase
         $this->assertFalse(ShiftHandover::latest('id')->first()->has_differences);
     }
 
+    public function test_reception_counts_blind_recounts_once_and_the_first_try_is_kept(): void
+    {
+        $this->loginAndReceive(50000);
+        $this->travel(30)->minutes();
+
+        // El aviso dice qué revisar, sin revelar lo que espera el sistema.
+        $this->from('/turno/entregar')->post('/turno/entregar', ['counts' => [$this->beer->id => 7], 'cash' => 41000])
+            ->assertSessionHasErrors(['explain.productos', 'explain.efectivo']);
+        $messages = implode(' ', session('errors')->all());
+        $this->assertStringContainsString('Cerveza', $messages);
+        $this->assertStringNotContainsString('50.000', $messages);
+        $this->assertStringNotContainsString('el sistema tiene', $messages);
+        $this->get('/turno/entregar')->assertSee('único recuento');
+
+        // Recuento: sigue sin cuadrar y queda fijo.
+        $this->from('/turno/entregar')->post('/turno/entregar', ['counts' => [$this->beer->id => 9], 'cash' => 45000]);
+        $this->get('/turno/entregar')->assertSee('quedaron fijas')->assertSee('value="9"', false)->assertSee('value="45000"', false);
+
+        // Ya no puede «acertar» cambiando las cifras: se guardan las del recuento.
+        $this->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 50000,
+            'explain' => ['productos' => 'Falta una cerveza', 'efectivo' => 'Faltan cinco mil']])->assertRedirect(route('login'));
+        $handover = ShiftHandover::where('kind', 'entregar')->sole();
+        $this->assertSame(45000, (int) $handover->counted_cash);
+        $this->assertSame(9, (int) $handover->items()->sole()->counted_stock);
+        $this->assertSame([['nombre' => 'Cerveza', 'primero' => 7, 'final' => 9]], $handover->details['recuento']['productos']);
+        $this->assertSame(41000, $handover->details['recuento']['efectivo']['primero']);
+
+        $admin = User::factory()->create(['role' => 'administrador']);
+        $this->actingAs($admin)->get('/caja-turnos')->assertOk()->assertSee('Cambió al recontar')->assertSee('Cerveza 7 → 9');
+    }
+
+    public function test_a_correct_recount_saves_and_still_shows_what_changed(): void
+    {
+        $this->loginAndReceive(50000);
+        $this->travel(30)->minutes();
+        $this->from('/turno/entregar')->post('/turno/entregar', ['counts' => [$this->beer->id => 7], 'cash' => 50000]);
+        $this->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 50000])->assertRedirect(route('login'));
+
+        $handover = ShiftHandover::where('kind', 'entregar')->sole();
+        $this->assertFalse($handover->has_differences);
+        $this->assertSame(7, $handover->details['recuento']['productos'][0]['primero']);
+    }
+
     public function test_the_shift_cannot_be_delivered_with_machine_differences_unless_explained(): void
     {
         $this->loginAndReceive();
@@ -276,7 +319,8 @@ class ShiftCloseChecksTest extends TestCase
 
         $this->from('/turno/entregar')->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 55000])
             ->assertSessionHasErrors('explain.efectivo');
-        $this->assertStringContainsString('faltan $5.000', session('errors')->first('explain.efectivo'));
+        // A recepción no se le dice cuánto falta.
+        $this->assertStringNotContainsString('5.000', session('errors')->first('explain.efectivo'));
 
         $this->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 60000])->assertRedirect(route('login'));
         $handover = ShiftHandover::where('kind', 'entregar')->sole();

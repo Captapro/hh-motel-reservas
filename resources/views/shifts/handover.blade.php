@@ -21,6 +21,7 @@
         h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:#999; margin:24px 0 10px; }
         label.big { display:block; font-size:13px; color:#ccc; margin-bottom:6px; }
         input[type=number], textarea { width:100%; background:#111; border:1px solid #3a3a3a; color:#f4f5f7; padding:11px 12px; border-radius:8px; font-size:16px; font-family:inherit; }
+        input[readonly] { opacity:.6; }
         input:focus, textarea:focus { outline:none; border-color:var(--hh-accent); box-shadow:0 0 0 3px #ff791833; }
         .money { position:relative; }
         .money span { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#888; font-size:16px; }
@@ -73,6 +74,12 @@
             @include('shifts._previous-shift', ['previous' => $previous ?? null, 'openNotes' => $openNotes, 'resolvable' => false])
         @endif
 
+        @if ($locked)
+            <div class="errors">🔒 Ya hiciste tu recuento: las cifras quedaron fijas. Si falta anotar una venta o un cobro, anótalo; si no, explica qué pasó y envía.</div>
+        @elseif ($recounting)
+            <div class="errors">Cuenta de nuevo con calma: es tu <b>único recuento</b>. Lo que envíes ahora queda fijo.</div>
+        @endif
+
         <form method="POST" action="{{ route('shift.store', $kind) }}" id="handover-form">
             @csrf
             <div class="layout">
@@ -110,7 +117,7 @@
                         @forelse ($products as $product)
                             <div class="prod">
                                 <label class="name" for="p{{ $product->id }}">{{ $product->name }}</label>
-                                <input type="number" id="p{{ $product->id }}" name="counts[{{ $product->id }}]" min="0" step="1" inputmode="numeric" value="{{ old('counts.'.$product->id) }}" autocomplete="off" required>
+                                <input type="number" id="p{{ $product->id }}" name="counts[{{ $product->id }}]" min="0" step="1" inputmode="numeric" value="{{ $locked['conteo'][$product->id] ?? old('counts.'.$product->id) }}" autocomplete="off" required @readonly(isset($locked['conteo'][$product->id]))>
                             </div>
                         @empty
                             <p class="empty">No hay productos con control de stock.</p>
@@ -128,7 +135,7 @@
                         @if ($kind === 'entregar')
                             <h2>Depósito a la caja fuerte</h2>
                             <label class="big" for="deposit">¿Cuánto depositas en la caja fuerte al entregar?</label>
-                            <div class="money"><span>$</span><input type="number" id="deposit" name="deposit" min="0" step="1" inputmode="numeric" value="{{ old('deposit') }}" autocomplete="off" placeholder="0"></div>
+                            <div class="money"><span>$</span><input type="number" id="deposit" name="deposit" min="0" step="1" inputmode="numeric" value="{{ $locked ? $locked['deposito'] : old('deposit') }}" autocomplete="off" placeholder="0" @readonly($locked)></div>
                             <p class="hint">Queda anotado solo como depósito en Caja; no lo anotes aparte. Si no depositas, deja 0.</p>
                             @if ($deposited > 0)
                                 <p class="hint" style="color:#e8c76f;">Ya hay ${{ number_format($deposited, 0, ',', '.') }} anotados en Caja en este turno: no los escribas de nuevo.</p>
@@ -137,7 +144,7 @@
 
                         <h2>Efectivo en caja</h2>
                         <label class="big" for="cash">{{ $kind === 'entregar' ? 'Cuenta lo que queda en la caja, sin lo depositado' : 'Cuenta billetes y monedas y escribe el total' }}</label>
-                        <div class="money"><span>$</span><input type="number" id="cash" name="cash" min="0" step="1" inputmode="numeric" value="{{ old('cash') }}" autocomplete="off" required></div>
+                        <div class="money"><span>$</span><input type="number" id="cash" name="cash" min="0" step="1" inputmode="numeric" value="{{ $locked ? $locked['efectivo'] : old('cash') }}" autocomplete="off" required @readonly($locked)></div>
                     @endif
 
                     @foreach ($explainKeys as $key)

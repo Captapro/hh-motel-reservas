@@ -179,7 +179,7 @@
                             <div class="cs-meta">
                                 <span class="cs-price">{{ $m($product->price) }}</span>
                                 @if ($product->track_inventory)
-                                    <span class="cs-stock">{{ $product->isOutOfStock() ? 'Agotado' : $product->stock.' disp.' }}</span>
+                                    <span class="cs-stock">{{ $product->isOutOfStock() ? 'Agotado' : (auth()->user()?->isAdministrador() ? $product->stock.' disp.' : 'Disponible') }}</span>
                                 @endif
                             </div>
                             <div class="qty">

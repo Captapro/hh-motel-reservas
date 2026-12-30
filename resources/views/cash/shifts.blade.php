@@ -87,6 +87,17 @@
                 @elseif ($maq)
                     <div class="sub" style="margin:4px 0 0;">Máquina: todos los cobros del turno anotados.</div>
                 @endif
+                @if ($rc = $h->details['recuento'] ?? null)
+                    <div style="font-size:13.5px; margin-top:4px; color:#e8c76f;">
+                        Cambió al recontar:
+                        @foreach ($rc['productos'] ?? [] as $c)
+                            {{ $c['nombre'] }} {{ $c['primero'] }} → {{ $c['final'] }}{{ $loop->last && empty($rc['efectivo']) ? '' : ' · ' }}
+                        @endforeach
+                        @if ($m = $rc['efectivo'] ?? null)
+                            caja {{ $money($m['primero']) }}{{ $m['primero_deposito'] ? ' + depósito '.$money($m['primero_deposito']) : '' }} → {{ $money($m['final']) }}{{ $m['final_deposito'] ? ' + depósito '.$money($m['final_deposito']) : '' }}
+                        @endif
+                    </div>
+                @endif
                 @foreach ($h->details['explicaciones'] ?? [] as $what => $text)
                     <div style="font-size:13.5px; margin-top:4px; color:#ffd2d2;">Explicación ({{ $what }}): “{{ $text }}”</div>
                 @endforeach

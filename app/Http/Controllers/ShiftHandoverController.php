@@ -57,6 +57,8 @@ class ShiftHandoverController extends Controller
             'kind' => $kind,
             'products' => $this->handovers->countableProducts(),
             'countCash' => ShiftHandoverService::cashReady(),
+            'locked' => $this->handovers->lockedCount(request()->user(), $kind),
+            'recounting' => ! request()->user()->isAdministrador() && $this->handovers->attempts(request()->user(), $kind)->count() === 1,
             'deposited' => $kind === 'entregar' ? $this->depositedThisShift() : 0,
         ] + $round);
     }

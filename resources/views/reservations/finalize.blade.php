@@ -123,7 +123,7 @@
                                 <div class="price">
                                     ${{ number_format($product->price, 0, ',', '.') }}
                                     @if ($product->track_inventory)
-                                        · {{ $product->isOutOfStock() ? 'agotado' : $product->stock.' disp.' }}
+                                        · {{ $product->isOutOfStock() ? 'agotado' : (auth()->user()?->isAdministrador() ? $product->stock.' disp.' : 'disponible') }}
                                     @endif
                                 </div>
                             </div>

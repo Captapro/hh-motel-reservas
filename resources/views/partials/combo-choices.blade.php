@@ -97,7 +97,9 @@
                 row.querySelector('.cc-name').appendChild(nameEl);
                 // En el catálogo el cliente no ve el inventario: solo si se agotó.
                 const isPublic = input.hasAttribute('data-choices-public');
-                if (opt.stock !== null && (!isPublic || opt.stock <= 0)) row.querySelector('.cc-name').insertAdjacentHTML('beforeend', '<small>' + (opt.stock > 0 ? opt.stock + ' disp.' : 'agotado') + '</small>');
+                // El número de unidades solo lo ve administración: recepción cuenta sin mirar el sistema.
+                const showStock = !isPublic && @json((bool) auth()->user()?->isAdministrador());
+                if (opt.stock !== null && (showStock || opt.stock <= 0)) row.querySelector('.cc-name').insertAdjacentHTML('beforeend', '<small>' + (opt.stock > 0 ? opt.stock + ' disp.' : 'agotado') + '</small>');
                 const [minus, plus] = row.querySelectorAll('button');
                 minus.disabled = count <= 0;
                 plus.disabled = left <= 0 || (stockLeft !== null && stockLeft <= 0);

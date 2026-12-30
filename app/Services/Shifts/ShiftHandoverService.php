@@ -22,6 +22,37 @@ class ShiftHandoverService
     /** Qué se revisa al recibir o entregar. Cada uno, si no cuadra, exige su explicación. */
     public const CHECKS = ['productos', 'efectivo', 'maquina'];
 
+    /** Envíos con descuadre antes de fijar las cifras: el primero y un solo recuento. */
+    public const MAX_COUNTS = 2;
+
+    private const ATTEMPT = 'turno.conteo_intento';
+
+    /**
+     * Conteos que no cuadraron y todavía no se guardan, en orden. Quedan en la
+     * bitácora (salir y volver a entrar no los borra).
+     *
+     * @return BaseCollection<int, array{conteo: array<int, int>, efectivo: ?int, deposito: int}>
+     */
+    public function attempts(User $user, string $kind): BaseCollection
+    {
+        $turno = $user->openShiftLog()?->id;
+        if (! $turno) {
+            return collect();
+        }
+
+        return AuditLog::where('action', self::ATTEMPT)->where('entity_type', 'User')->where('entity_id', $user->id)
+            ->orderBy('id')->get()
+            ->map(fn (AuditLog $log) => (array) $log->new_value)
+            ->filter(fn (array $a) => ($a['turno'] ?? null) === $turno && ($a['tipo'] ?? null) === $kind)
+            ->values();
+    }
+
+    /** Las cifras que ya no se pueden cambiar (tras el recuento), o null si todavía puede contar. */
+    public function lockedCount(User $user, string $kind): ?array
+    {
+        return $user->isAdministrador() ? null : $this->attempts($user, $kind)->get(self::MAX_COUNTS - 1);
+    }
+
     /** Productos que se cuentan en la entrega: activos y con inventario. */
     public function countableProducts(): Collection
     {
@@ -74,6 +105,8 @@ class ShiftHandoverService
      * lo contado sí queda como stock). Si algo no cuadra (productos, efectivo o, al entregar,
      * los cobros de la máquina) y no está explicado, no se guarda nada: se
      * le muestra qué no cuadra para que recuente, lo arregle o lo explique.
+     * A recepción no se le muestran las cifras del sistema (para que no las copie),
+     * tiene un solo recuento y queda guardado lo que puso la primera vez.
      *
      * @param  array<int, int>  $counts  product_id => unidades contadas
      * @param  array<string, ?string>  $explain  por cada revisión que no cuadró, qué pasó
@@ -83,7 +116,16 @@ class ShiftHandoverService
      */
     public function record(User $user, string $kind, array $counts, ?string $notes, ?int $cash = null, array $explain = [], ?array $machine = null, int $deposit = 0): ShiftHandover
     {
-        return DB::transaction(function () use ($user, $kind, $counts, $notes, $cash, $explain, $machine, $deposit) {
+        $previous = $this->attempts($user, $kind);
+        if ($locked = $this->lockedCount($user, $kind)) {
+            $counts = $locked['conteo'] + $counts;
+            $cash = $locked['efectivo'];
+            $deposit = (int) $locked['deposito'];
+        }
+        $mismatch = false;
+
+        try {
+        return DB::transaction(function () use ($user, $kind, $counts, $notes, $cash, $explain, $machine, $deposit, $previous, &$mismatch) {
             $products = Product::whereIn('id', $this->countableProducts()->pluck('id'))->lockForUpdate()->get();
             $stockDiffs = $products->filter(fn (Product $p) => (int) ($counts[$p->id] ?? 0) !== (int) $p->stock);
 
@@ -95,11 +137,18 @@ class ShiftHandoverService
             $unassigned = collect($machine['unassigned'] ?? []);
             $withoutCharge = collect($machine['without_charge'] ?? []);
 
+            $blind = ! $user->isAdministrador();
+            $mismatch = $stockDiffs->isNotEmpty() || $cashDiff !== 0;
+
             $problems = array_filter([
-                'productos' => $stockDiffs->isEmpty() ? null : 'Los productos no cuadran: '.$stockDiffs->map(fn (Product $p) => $p->name.' contaste '.(int) ($counts[$p->id] ?? 0).', el sistema tiene '.(int) $p->stock)->implode(' · ')
-                    .'. Vuelve a contar; si la diferencia es real, registra la venta que falta o explica qué pasó.',
-                'efectivo' => $cashDiff === 0 ? null : 'El efectivo no cuadra: contaste '.$this->money($cash).($deposit > 0 ? ' más '.$this->money($deposit).' depositados' : '').' y el sistema espera '.$this->money((int) $expected)
-                    .' ('.($cashDiff > 0 ? 'sobran ' : 'faltan ').$this->money(abs($cashDiff)).'). Vuelve a contar; si es real, revisa cobros en efectivo sin anotar o explica qué pasó.',
+                'productos' => $stockDiffs->isEmpty() ? null : ($blind
+                    ? 'No cuadran: '.$stockDiffs->pluck('name')->implode(' · ').'. Vuelve a contarlos (refrigerador y bodega); si la diferencia es real, registra la venta que falta o explica qué pasó.'
+                    : 'Los productos no cuadran: '.$stockDiffs->map(fn (Product $p) => $p->name.' contaste '.(int) ($counts[$p->id] ?? 0).', el sistema tiene '.(int) $p->stock)->implode(' · ')
+                    .'. Vuelve a contar; si la diferencia es real, registra la venta que falta o explica qué pasó.'),
+                'efectivo' => $cashDiff === 0 ? null : ($blind
+                    ? 'El efectivo no cuadra. Vuelve a contar; revisa cobros en efectivo sin anotar'.($kind === 'entregar' ? ' y lo que pusiste en la caja fuerte' : '').', o explica qué pasó.'
+                    : 'El efectivo no cuadra: contaste '.$this->money($cash).($deposit > 0 ? ' más '.$this->money($deposit).' depositados' : '').' y el sistema espera '.$this->money((int) $expected)
+                    .' ('.($cashDiff > 0 ? 'sobran ' : 'faltan ').$this->money(abs($cashDiff)).'). Vuelve a contar; si es real, revisa cobros en efectivo sin anotar o explica qué pasó.'),
                 'maquina' => $unassigned->isEmpty() && $withoutCharge->isEmpty() ? null : trim(
                     ($unassigned->isEmpty() ? '' : 'La máquina cobró y no está anotado: '.$unassigned->map(fn (array $c) => $this->money($c['amount']).' a las '.$c['at']->format('H:i'))->implode(', ').'. ')
                     .($withoutCharge->isEmpty() ? '' : 'Anotado con tarjeta y la máquina no lo tiene: '.$withoutCharge->map(fn (array $p) => $this->money($p['amount']).' ('.($p['label'] ?: 'sin reserva').', '.$p['at']->format('H:i').')')->implode(', ').'. ')
@@ -121,6 +170,7 @@ class ShiftHandoverService
                     'sin_conexion' => (bool) ($machine['error'] ?? false),
                 ],
                 'explicaciones' => array_intersect_key($explain, $problems),
+                'recuento' => $previous->isEmpty() ? null : $this->changesSince($previous->first(), $products, $counts, $cash, $deposit),
             ];
 
             $handover = ShiftHandover::create([
@@ -169,6 +219,31 @@ class ShiftHandoverService
 
             return $handover;
         });
+        } catch (ValidationException $e) {
+            // Fuera de la transacción (que se deshizo): lo que puso queda anotado.
+            $turno = $user->openShiftLog()?->id;
+            if ($mismatch && $turno && ! $user->isAdministrador() && $previous->count() < self::MAX_COUNTS) {
+                AuditLog::record($user->id, self::ATTEMPT, 'User', $user->id, null, [
+                    'turno' => $turno, 'tipo' => $kind, 'conteo' => $counts, 'efectivo' => $cash, 'deposito' => $deposit,
+                ]);
+            }
+
+            throw $e;
+        }
+    }
+
+    /** Qué cambió entre lo primero que envió y lo que quedó guardado. */
+    private function changesSince(array $first, Collection $products, array $counts, ?int $cash, int $deposit): ?array
+    {
+        $changed = $products
+            ->filter(fn (Product $p) => (int) ($first['conteo'][$p->id] ?? 0) !== (int) ($counts[$p->id] ?? 0))
+            ->map(fn (Product $p) => ['nombre' => $p->name, 'primero' => (int) ($first['conteo'][$p->id] ?? 0), 'final' => (int) ($counts[$p->id] ?? 0)])
+            ->values()->all();
+        $money = ($first['efectivo'] ?? null) !== $cash || (int) ($first['deposito'] ?? 0) !== $deposit
+            ? ['primero' => (int) ($first['efectivo'] ?? 0), 'primero_deposito' => (int) ($first['deposito'] ?? 0), 'final' => (int) $cash, 'final_deposito' => $deposit]
+            : null;
+
+        return $changed || $money ? ['productos' => $changed, 'efectivo' => $money] : null;
     }
 
     private function money(int $amount): string
