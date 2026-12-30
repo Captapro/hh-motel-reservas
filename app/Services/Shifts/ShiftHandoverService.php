@@ -27,6 +27,22 @@ class ShiftHandoverService
 
     private const ATTEMPT = 'turno.conteo_intento';
 
+    /** Recepción dejó el conteo de entrada para después. */
+    public const POSTPONED = 'turno.conteo_postergado';
+
+    public function postponedAt(int $shiftLogId): ?CarbonInterface
+    {
+        return AuditLog::where('action', self::POSTPONED)->where('entity_type', 'StaffShiftLog')->where('entity_id', $shiftLogId)
+            ->orderBy('id')->first()?->created_at;
+    }
+
+    /** Postergó el conteo de entrada y todavía no lo hace. */
+    public function owesEntryCount(int $shiftLogId): bool
+    {
+        return $this->postponedAt($shiftLogId) !== null
+            && ! ShiftHandover::where('staff_shift_log_id', $shiftLogId)->where('kind', 'recibir')->exists();
+    }
+
     /**
      * Conteos que no cuadraron y todavía no se guardan, en orden. Quedan en la
      * bitácora (salir y volver a entrar no los borra).
@@ -244,6 +260,58 @@ class ShiftHandoverService
             : null;
 
         return $changed || $money ? ['productos' => $changed, 'efectivo' => $money] : null;
+    }
+
+    /**
+     * Lo que pasó DENTRO de cada turno entregado: la diferencia con que terminó menos la
+     * diferencia con que ya venía al recibirlo. Así a nadie se le carga un descuadre heredado.
+     * (El efectivo no lo necesita: se espera a partir de lo contado al recibir.)
+     *
+     * @param  Collection<int, ShiftHandover>  $handovers
+     * @return array<int, array{own: array<string, int>, inherited: array<string, int>, adjusted: list<string>}|null>
+     *                                                                                                   por id de la entrega; null si no hay conteo de entrada
+     */
+    public function ownShiftDifferences(Collection $handovers): array
+    {
+        $ends = $handovers->where('kind', 'entregar');
+        $starts = ShiftHandover::with('items')->where('kind', 'recibir')
+            ->whereIn('staff_shift_log_id', $ends->pluck('staff_shift_log_id')->filter())
+            ->orderBy('id')->get()->keyBy('staff_shift_log_id');
+        // Correcciones de stock hechas a mano: si hubo una durante el turno, la cuenta puede moverse.
+        $fixes = $starts->isEmpty() ? collect() : AuditLog::whereIn('action', ['producto.stock_ajustar', 'producto.editar'])
+            ->where('created_at', '>=', $starts->min('created_at'))->get()
+            ->filter(fn (AuditLog $l) => isset($l->new_value['stock'], $l->old_value['stock']) && (int) $l->new_value['stock'] !== (int) $l->old_value['stock']);
+
+        $result = [];
+        foreach ($ends as $end) {
+            $start = $starts->get($end->staff_shift_log_id);
+            if (! $start) {
+                $result[$end->id] = null;
+
+                continue;
+            }
+            $before = $start->items->keyBy('product_id');
+            $own = $inherited = [];
+            foreach ($end->items as $item) {
+                if (! $was = $before->get($item->product_id)) {
+                    continue;
+                }
+                if ($delta = $item->difference() - $was->difference()) {
+                    $own[$item->product_name] = $delta;
+                }
+                if ($was->difference()) {
+                    $inherited[$item->product_name] = $was->difference();
+                }
+            }
+            $ids = $fixes->filter(fn (AuditLog $l) => $l->created_at->betweenIncluded($start->created_at, $end->created_at))->pluck('entity_id');
+            $result[$end->id] = [
+                'own' => $own,
+                'inherited' => $inherited,
+                'adjusted' => $end->items->whereIn('product_id', $ids)->pluck('product_name')->values()->all(),
+            ];
+        }
+
+        return $result;
     }
 
     private function money(int $amount): string

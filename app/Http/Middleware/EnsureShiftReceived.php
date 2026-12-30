@@ -13,8 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
  * productos (ShiftHandoverController). Un turno = un StaffShiftLog;
  * si la sesión sigue abierta de un día para otro y el turno anterior ya se
  * cerró solo, parte uno nuevo y tiene que volver a recibir.
- * Si hay gente esperando puede dejar el conteo para después: trabaja normal
- * y la barra de arriba le recuerda que le falta recibir el turno.
+ * Si hay gente esperando puede dejar el conteo para después: trabaja normal y la
+ * barra de arriba le recuerda que le falta, pero no puede cerrar sin contar.
  */
 class EnsureShiftReceived
 {

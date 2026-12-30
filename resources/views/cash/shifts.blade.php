@@ -71,6 +71,24 @@
                 @elseif ($h->items->isNotEmpty())
                     <div class="sub" style="margin:4px 0 0;">Productos: {{ $h->items->count() }} contados, todos cuadran.</div>
                 @endif
+                @if ($late = $h->details['postergado'] ?? null)
+                    <div style="font-size:13.5px; margin-top:4px; color:#e8c76f;">Dejó el conteo de entrada para después (avisó a las {{ \Illuminate\Support\Carbon::parse($late)->timezone('America/Santiago')->format('H:i') }}, contó a las {{ $h->created_at->timezone('America/Santiago')->format('H:i') }}): bajo su responsabilidad.</div>
+                @endif
+                @if ($h->kind === 'entregar' && array_key_exists($h->id, $ownShift ?? []))
+                    @php
+                        $own = $ownShift[$h->id];
+                        $list = fn (array $d) => collect($d)->map(fn ($n, $name) => ($n < 0 ? 'faltan ' : 'sobran ').abs($n).' '.$name)->implode(' · ');
+                    @endphp
+                    @if ($own === null)
+                        <div class="sub" style="margin:6px 0 0;">Sin conteo al recibir: no se puede separar lo de este turno.</div>
+                    @else
+                        <div style="font-size:13.5px; margin-top:6px; padding:7px 10px; border-radius:8px; background:{{ $own['own'] ? '#2a1515' : '#14251c' }}; color:{{ $own['own'] ? '#ffb0b0' : '#8fe0ad' }};">
+                            <b>Durante este turno:</b> {{ $own['own'] ? $list($own['own']) : 'los productos cerraron igual que como los recibió' }}
+                            @if ($own['inherited'])<div style="color:#bbb;">Ya venía así al recibir: {{ $list($own['inherited']) }}</div>@endif
+                            @if ($own['adjusted'])<div style="color:#e8c76f;">Ojo: se corrigió stock a mano durante el turno ({{ implode(', ', $own['adjusted']) }}).</div>@endif
+                        </div>
+                    @endif
+                @endif
                 @php $maq = $h->details['maquina'] ?? null; @endphp
                 @if ($maq && (! empty($maq['sin_registrar']) || ! empty($maq['sin_cobro'])))
                     <div style="font-size:13.5px; margin-top:4px;">

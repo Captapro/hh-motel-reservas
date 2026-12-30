@@ -121,7 +121,7 @@
         </div>
     @endif
     @if (! empty($shiftReceivePending))
-        <div class="hh-shift-pending">⚠ Te falta recibir el turno (contar caja y productos). <a href="{{ route('shift.receive') }}">Recibir turno ahora</a></div>
+        <div class="hh-shift-pending">⚠ Te falta recibir el turno (contar caja y productos): estás arriesgando descuadres en el cierre y son tu responsabilidad. <a href="{{ route('shift.receive') }}">Recibir turno ahora</a></div>
     @endif
     <div class="hh-navbar">
         <span class="hh-brand">HH MOTEL</span>

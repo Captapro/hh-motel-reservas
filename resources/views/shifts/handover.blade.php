@@ -35,9 +35,9 @@
         .accept input { margin-top:3px; width:18px; height:18px; flex:none; }
         button.go { width:100%; margin-top:18px; background:var(--hh-accent); color:#21170e; border:none; padding:14px; border-radius:9px; font-size:16px; font-weight:750; cursor:pointer; }
         button.go:hover { background:var(--hh-accent-hover); }
-        .errors { background:#3a1c1c; border:1px solid #7a2d2d; color:#f3b8b8; padding:11px 13px; border-radius:8px; margin-bottom:16px; font-size:13.5px; line-height:1.45; }
         button.later { width:100%; margin-top:10px; background:transparent; color:#ddd; border:1px solid #3a3a3a; padding:12px; border-radius:9px; font-size:14.5px; font-weight:600; cursor:pointer; }
         button.later:hover { border-color:var(--hh-accent); color:#fff; }
+        .errors { background:#3a1c1c; border:1px solid #7a2d2d; color:#f3b8b8; padding:11px 13px; border-radius:8px; margin-bottom:16px; font-size:13.5px; line-height:1.45; }
         .issue { border:1px solid #7a2d2d; background:#2a1515; border-radius:10px; padding:4px 12px 12px; margin-top:14px; }
         .issue h2 { color:#ffb0b0; margin-top:10px; }
         .issue-msg { color:#f3c2c2; font-size:13px; line-height:1.45; margin:0 0 8px; }
@@ -166,7 +166,8 @@
                     <button type="submit" class="go">{{ $kind === 'recibir' ? 'Acepto el turno' : 'Entregar turno y salir' }}</button>
 
                     @if ($kind === 'recibir')
-                        <button type="submit" class="later" formaction="{{ route('shift.later') }}" formnovalidate>🚪 Hay gente esperando — atender primero y contar después</button>
+                        <button type="submit" class="later" formaction="{{ route('shift.later') }}" formnovalidate onclick="return confirm('Si no cuentas ahora, arriesgas descuadres en el cierre. Tú eres responsable de cómo declares el turno. ¿Atender primero y contar después?')">🚪 Hay gente esperando — atender primero y contar después</button>
+                        <p class="hint">⚠ Si cuentas después, arriesgas descuadres en el cierre y tú eres responsable de cómo declares el turno. Queda registrado y no podrás salir sin contar.</p>
                     @endif
                 </aside>
             </div>
@@ -178,10 +179,12 @@
             @else
                 <span></span>
             @endif
-            <form method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button type="submit">{{ $kind === 'recibir' ? 'No soy yo, salir' : 'Salir sin entregar' }}</button>
-            </form>
+            @if ($kind === 'recibir')
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit">No soy yo, salir</button>
+                </form>
+            @endif
         </div>
     </div>
     <script>

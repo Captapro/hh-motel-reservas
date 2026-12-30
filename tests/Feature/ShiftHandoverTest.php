@@ -84,16 +84,23 @@ class ShiftHandoverTest extends TestCase
         $this->get('/caja')->assertOk();
     }
 
-    public function test_the_host_can_attend_first_and_count_later_with_a_reminder(): void
+    public function test_the_host_can_attend_first_but_is_warned_and_must_count_before_leaving(): void
     {
         $this->login();
-        $this->get('/turno/recibir')->assertSee('atender primero');
+        $this->get('/turno/recibir')->assertSee('atender primero')->assertSee('tú eres responsable');
 
         $this->post('/turno/recibir/despues')->assertRedirect(route('rooms.board'));
-        $this->get('/caja')->assertOk()->assertSee('Te falta recibir el turno');
+        $this->get('/caja')->assertOk()->assertSee('Te falta recibir el turno')->assertSee('tu responsabilidad');
+
+        // Ni salir ni entregar sin haber contado la entrada.
+        $this->post('/logout')->assertRedirect(route('shift.receive'));
+        $this->assertAuthenticated();
+        $this->get('/turno/entregar')->assertRedirect(route('shift.receive'));
 
         $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10]])->assertRedirect();
         $this->get('/caja')->assertOk()->assertDontSee('Te falta recibir el turno');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'turno.conteo_postergado']);
+        $this->post('/logout')->assertRedirect(route('shift.deliver'));
     }
 
     public function test_a_difference_needs_a_note_and_reception_only_reports_it(): void

@@ -285,6 +285,42 @@ class ShiftCloseChecksTest extends TestCase
         $this->assertSame(7, $handover->details['recuento']['productos'][0]['primero']);
     }
 
+    public function test_a_postponed_entry_count_is_shown_to_the_administrator(): void
+    {
+        $this->post('/login', ['email' => $this->host->email, 'password' => 'secreto123']);
+        $this->post('/turno/recibir/despues');
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 10], 'cash' => 50000])->assertSessionHasNoErrors();
+        $this->assertNotNull(ShiftHandover::sole()->details['postergado']);
+
+        $admin = User::factory()->create(['role' => 'administrador']);
+        $this->actingAs($admin)->get('/caja-turnos')->assertOk()->assertSee('Dejó el conteo de entrada para después');
+    }
+
+    public function test_the_host_cannot_leave_without_delivering_the_shift(): void
+    {
+        $this->loginAndReceive();
+        $this->post('/logout')->assertRedirect(route('shift.deliver'));
+        $this->assertAuthenticatedAs($this->host);
+        $this->get('/turno/entregar')->assertDontSee('Salir sin entregar');
+
+        $this->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 50000])->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_each_delivery_separates_its_own_shortage_from_the_inherited_one(): void
+    {
+        // Recibe con una cerveza menos (heredada) y entrega con tres menos: en su turno faltaron dos.
+        $this->post('/login', ['email' => $this->host->email, 'password' => 'secreto123']);
+        $this->post('/turno/recibir', ['counts' => [$this->beer->id => 9], 'cash' => 50000, 'explain' => ['productos' => 'Venía una menos']]);
+        $this->travel(30)->minutes();
+        $this->post('/turno/entregar', ['counts' => [$this->beer->id => 7], 'cash' => 50000, 'explain' => ['productos' => 'No sé qué pasó']])
+            ->assertRedirect(route('login'));
+
+        $admin = User::factory()->create(['role' => 'administrador']);
+        $this->actingAs($admin)->get('/caja-turnos')->assertOk()
+            ->assertSee('faltan 2 Cerveza')->assertSee('Ya venía así al recibir: faltan 1 Cerveza');
+    }
+
     public function test_the_shift_cannot_be_delivered_with_machine_differences_unless_explained(): void
     {
         $this->loginAndReceive();

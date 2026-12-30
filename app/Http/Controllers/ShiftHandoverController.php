@@ -26,8 +26,12 @@ class ShiftHandoverController extends Controller
         return $this->form('recibir');
     }
 
-    public function deliver(Request $request): View
+    public function deliver(Request $request): View|RedirectResponse
     {
+        $log = $request->user()->openShiftLog();
+        if ($log && $request->user()->isRecepcion() && $this->handovers->owesEntryCount($log->id)) {
+            return redirect()->route('shift.receive')->with('status', 'Dejaste pendiente el conteo de entrada: hazlo ahora y después entrega el turno.');
+        }
         $this->markDelivering($request);
 
         return $this->form('entregar');
@@ -82,15 +86,21 @@ class ShiftHandoverController extends Controller
         }
     }
 
-    /** Hay gente en la entrada: atiende primero y cuenta después (queda el aviso arriba). */
+    /**
+     * Hay gente en la entrada: atiende primero y cuenta después (queda el aviso arriba).
+     * Queda anotado, y ese turno no se puede cerrar sin hacer antes el conteo.
+     */
     public function later(Request $request): RedirectResponse
     {
         $log = $request->user()->openShiftLog();
         abort_unless($log, 404);
         $request->session()->put('shift_receive_later', $log->id);
+        if (! $this->handovers->postponedAt($log->id)) {
+            \App\Models\AuditLog::record($request->user()->id, ShiftHandoverService::POSTPONED, 'StaffShiftLog', $log->id, null, ['aviso' => 'descuadres de cierre bajo su responsabilidad']);
+        }
 
         return redirect()->route($request->user()->homeRoute())
-            ->with('status', 'Listo, atiende tranquilo. Cuando puedas, aprieta "Recibir turno ahora" arriba para contar los productos.');
+            ->with('status', 'Atiende y vuelve a contar apenas puedas ("Recibir turno ahora", arriba). Mientras no cuentes, los descuadres del cierre son tu responsabilidad.');
     }
 
     public function store(Request $request, string $kind): RedirectResponse
@@ -135,6 +145,13 @@ class ShiftHandoverController extends Controller
         // Queda guardado con qué Playrooms recibió el turno, y al entregar cuánto de la ronda hizo.
         $this->recordRound($request, $kind, $handover);
 
+        if ($kind === 'recibir') {
+            $request->session()->forget('shift_receive_later');
+            if (ShiftHandoverService::cashReady() && ($log = $handover->staff_shift_log_id) && ($at = $this->handovers->postponedAt($log))) {
+                $handover->update(['details' => array_merge((array) $handover->details, ['postergado' => $at->toIso8601String()])]);
+            }
+        }
+
         $summary = $handover->has_differences
             ? 'Quedó registrado con diferencias y tu explicación; se avisó al administrador.'
             : 'Todo cuadró.';
@@ -150,8 +167,6 @@ class ShiftHandoverController extends Controller
 
             return redirect()->route('login')->with('status', 'Turno entregado. '.$summary);
         }
-
-        $request->session()->forget('shift_receive_later');
 
         return redirect()->route($request->user()->homeRoute())->with('status', 'Turno recibido. '.$summary);
     }
@@ -192,8 +207,11 @@ class ShiftHandoverController extends Controller
             ->where('ended_at', '>=', max(now()->subDays(30), \Illuminate\Support\Carbon::parse(self::UNDELIVERED_SINCE)))->whereNotIn('id', $delivered)
             ->latest('ended_at')->limit(30)->get();
 
+        $handovers = ShiftHandover::with(['user', 'items'])->latest()->limit(80)->get();
+
         return view('cash.shifts', [
-            'handovers' => ShiftHandover::with(['user', 'items'])->latest()->limit(80)->get(),
+            'handovers' => $handovers,
+            'ownShift' => $this->handovers->ownShiftDifferences($handovers),
             'undelivered' => $undelivered,
         ]);
     }

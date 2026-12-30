@@ -62,6 +62,12 @@ class LoginController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
+        if ($pending = $this->pendingCount($request)) {
+            return redirect()->route($pending)->with('status', $pending === 'shift.receive'
+                ? 'Dejaste pendiente el conteo de entrada: hazlo antes de salir.'
+                : 'Para salir, primero entrega el turno: cuenta productos y efectivo.');
+        }
+
         Auth::user()?->openShiftLog()?->update(['ended_at' => now()]);
         if (Auth::user()) {
             LoginEvent::note($request, 'salida', Auth::user());
@@ -72,5 +78,31 @@ class LoginController extends Controller
         $request->session()->regenerateToken();
 
         return redirect()->route('login');
+    }
+
+    /** Si recepción debe un conteo antes de salir, la pantalla donde se hace; si no, null. */
+    private function pendingCount(Request $request): ?string
+    {
+        $user = $request->user();
+        if (! $user?->isRecepcion()
+            || $request->session()->get(\App\Http\Middleware\ApplyHostView::SESSION_KEY)
+            || $request->session()->get(\App\Http\Middleware\RestrictRondaSession::SESSION_KEY)) {
+            return null;
+        }
+        try {
+            $log = $user->openShiftLog();
+            if (! $log) {
+                return null;
+            }
+            if (app(\App\Services\Shifts\ShiftHandoverService::class)->owesEntryCount($log->id)) {
+                return 'shift.receive';
+            }
+
+            $kinds = \App\Models\ShiftHandover::where('staff_shift_log_id', $log->id)->pluck('kind');
+
+            return $kinds->contains('recibir') && ! $kinds->contains('entregar') ? 'shift.deliver' : null;
+        } catch (\Illuminate\Database\QueryException) {
+            return null;
+        }
     }
 }
