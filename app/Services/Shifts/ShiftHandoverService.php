@@ -78,16 +78,19 @@ class ShiftHandoverService
      * @param  array<int, int>  $counts  product_id => unidades contadas
      * @param  array<string, ?string>  $explain  por cada revisión que no cuadró, qué pasó
      * @param  array{unassigned: BaseCollection, without_charge: BaseCollection, error: bool}|null  $machine
+     * @param  int  $deposit  efectivo que se deja en la caja fuerte al entregar: queda como egreso
+     *                        y $cash es solo lo que queda en la caja
      */
-    public function record(User $user, string $kind, array $counts, ?string $notes, ?int $cash = null, array $explain = [], ?array $machine = null): ShiftHandover
+    public function record(User $user, string $kind, array $counts, ?string $notes, ?int $cash = null, array $explain = [], ?array $machine = null, int $deposit = 0): ShiftHandover
     {
-        return DB::transaction(function () use ($user, $kind, $counts, $notes, $cash, $explain, $machine) {
+        return DB::transaction(function () use ($user, $kind, $counts, $notes, $cash, $explain, $machine, $deposit) {
             $products = Product::whereIn('id', $this->countableProducts()->pluck('id'))->lockForUpdate()->get();
             $stockDiffs = $products->filter(fn (Product $p) => (int) ($counts[$p->id] ?? 0) !== (int) $p->stock);
 
             $withCash = $cash !== null && self::cashReady();
             $expected = $withCash ? $this->expectedCash() : null;
-            $cashDiff = $withCash && $expected !== null ? $cash - $expected : 0;
+            $deposit = $withCash && $kind === 'entregar' ? max(0, $deposit) : 0;
+            $cashDiff = $withCash && $expected !== null ? $cash + $deposit - $expected : 0;
 
             $unassigned = collect($machine['unassigned'] ?? []);
             $withoutCharge = collect($machine['without_charge'] ?? []);
@@ -95,7 +98,7 @@ class ShiftHandoverService
             $problems = array_filter([
                 'productos' => $stockDiffs->isEmpty() ? null : 'Los productos no cuadran: '.$stockDiffs->map(fn (Product $p) => $p->name.' contaste '.(int) ($counts[$p->id] ?? 0).', el sistema tiene '.(int) $p->stock)->implode(' · ')
                     .'. Vuelve a contar; si la diferencia es real, registra la venta que falta o explica qué pasó.',
-                'efectivo' => $cashDiff === 0 ? null : 'El efectivo no cuadra: contaste '.$this->money($cash).' y el sistema espera '.$this->money((int) $expected)
+                'efectivo' => $cashDiff === 0 ? null : 'El efectivo no cuadra: contaste '.$this->money($cash).($deposit > 0 ? ' más '.$this->money($deposit).' depositados' : '').' y el sistema espera '.$this->money((int) $expected)
                     .' ('.($cashDiff > 0 ? 'sobran ' : 'faltan ').$this->money(abs($cashDiff)).'). Vuelve a contar; si es real, revisa cobros en efectivo sin anotar o explica qué pasó.',
                 'maquina' => $unassigned->isEmpty() && $withoutCharge->isEmpty() ? null : trim(
                     ($unassigned->isEmpty() ? '' : 'La máquina cobró y no está anotado: '.$unassigned->map(fn (array $c) => $this->money($c['amount']).' a las '.$c['at']->format('H:i'))->implode(', ').'. ')
@@ -111,7 +114,7 @@ class ShiftHandoverService
 
             $details = [
                 'productos' => $stockDiffs->map(fn (Product $p) => ['nombre' => $p->name, 'sistema' => (int) $p->stock, 'contado' => (int) ($counts[$p->id] ?? 0)])->values()->all(),
-                'efectivo' => $withCash ? ['esperado' => $expected, 'contado' => $cash] : null,
+                'efectivo' => $withCash ? ['esperado' => $expected, 'contado' => $cash, 'depositado' => $deposit] : null,
                 'maquina' => $machine === null ? null : [
                     'sin_registrar' => $unassigned->map(fn (array $c) => ['operacion' => $c['id'], 'monto' => $c['amount'], 'hora' => $c['at']->toIso8601String(), 'voucher' => $c['correlative']])->values()->all(),
                     'sin_cobro' => $withoutCharge->map(fn (array $p) => ['pago' => $p['id'], 'monto' => $p['amount'], 'hora' => $p['at']->toIso8601String(), 'detalle' => $p['label'], 'reserva' => $p['code']])->values()->all(),
@@ -124,12 +127,23 @@ class ShiftHandoverService
                 'user_id' => $user->id,
                 'staff_shift_log_id' => $user->openShiftLog()?->id,
                 'kind' => $kind,
-                'expected_cash' => $withCash ? ($expected ?? $cash) : 0,
+                'expected_cash' => $withCash ? ($expected ?? $cash + $deposit) : 0,
                 'counted_cash' => $withCash ? $cash : 0,
                 'has_differences' => $problems !== [],
                 // Sin la migración nueva no hay dónde guardar el detalle: las explicaciones van a la nota.
                 'notes' => (self::cashReady() ? trim((string) $notes) : trim(implode("\n", array_filter([trim((string) $notes), ...array_values(array_intersect_key($explain, $problems))])))) ?: null,
             ] + (self::cashReady() ? ['cash_counted' => $withCash, 'details' => $details] : []));
+
+            // El egreso lleva la misma hora que la entrega: el siguiente turno parte de lo que
+            // quedó en la caja y no lo vuelve a descontar (expectedCash mira solo lo posterior).
+            if ($deposit > 0) {
+                (new CashMovement([
+                    'type' => 'egreso',
+                    'amount' => $deposit,
+                    'description' => 'Depósito caja fuerte — entrega de turno de '.$user->name,
+                    'created_by' => $user->id,
+                ]))->forceFill(['created_at' => $handover->created_at])->save();
+            }
 
             foreach ($products as $product) {
                 $counted = (int) ($counts[$product->id] ?? 0);
@@ -150,7 +164,7 @@ class ShiftHandoverService
                 }
             }
             if ($cashDiff !== 0) {
-                AuditLog::record($user->id, 'caja.cuadre_turno', 'ShiftHandover', $handover->id, ['efectivo' => $expected], ['efectivo' => $cash, 'explicacion' => $explain['efectivo'] ?? null]);
+                AuditLog::record($user->id, 'caja.cuadre_turno', 'ShiftHandover', $handover->id, ['efectivo' => $expected], ['efectivo' => $cash, 'depositado' => $deposit, 'explicacion' => $explain['efectivo'] ?? null]);
             }
 
             return $handover;

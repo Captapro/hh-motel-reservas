@@ -45,8 +45,14 @@ class ShiftHandover extends Model
         }
     }
 
+    /** Lo que el anfitrión dejó en la caja fuerte al entregar (queda anotado como egreso). */
+    public function depositedCash(): int
+    {
+        return (int) ($this->details['efectivo']['depositado'] ?? 0);
+    }
+
     public function cashDifference(): int
     {
-        return $this->counted_cash - $this->expected_cash;
+        return $this->counted_cash + $this->depositedCash() - $this->expected_cash;
     }
 }

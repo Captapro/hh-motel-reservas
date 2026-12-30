@@ -57,7 +57,16 @@ class ShiftHandoverController extends Controller
             'kind' => $kind,
             'products' => $this->handovers->countableProducts(),
             'countCash' => ShiftHandoverService::cashReady(),
+            'deposited' => $kind === 'entregar' ? $this->depositedThisShift() : 0,
         ] + $round);
+    }
+
+    /** Egresos ya anotados en Caja durante este turno, para no anotar dos veces el mismo depósito. */
+    private function depositedThisShift(): int
+    {
+        $log = request()->user()?->openShiftLog();
+
+        return $log ? (int) \App\Models\CashMovement::where('type', 'egreso')->where('created_at', '>=', $log->started_at)->sum('amount') : 0;
     }
 
     /** @return array{roomStates: ?array, previous: ?array, openNotes: \Illuminate\Support\Collection} */
@@ -91,6 +100,7 @@ class ShiftHandoverController extends Controller
             'counts' => ['array'],
             'counts.*' => ['required', 'integer', 'min:0'],
             'cash' => [$countCash ? 'required' : 'nullable', 'integer', 'min:0'],
+            'deposit' => ['nullable', 'integer', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'explain' => ['array'],
             'explain.*' => ['nullable', 'string', 'max:500'],
@@ -117,6 +127,7 @@ class ShiftHandoverController extends Controller
             $countCash ? (int) $validated['cash'] : null,
             $validated['explain'] ?? [],
             $machine,
+            (int) ($validated['deposit'] ?? 0),
         );
 
         // Queda guardado con qué Playrooms recibió el turno, y al entregar cuánto de la ronda hizo.

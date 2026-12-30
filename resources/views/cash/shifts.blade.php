@@ -54,9 +54,10 @@
                 {{-- El efectivo se cuenta desde el 10-dic; los cuadres de productos solos no lo traen. --}}
                 @if ($h->cash_counted || $h->counted_cash || $h->expected_cash)
                 <div style="font-size:13.5px; margin-top:6px;">
-                    Caja: contó <b>{{ $money($h->counted_cash) }}</b> · sistema {{ $money($h->expected_cash) }}
-                    @if ($h->cashDifference() !== 0)
-                        · <span style="color:{{ $h->cashDifference() < 0 ? '#e88a9a' : '#e8c76f' }}; font-weight:700;">{{ $signed($h->cashDifference()) }}</span>
+                    @php $dep = $h->depositedCash(); $cashDiff = $h->cashDifference(); @endphp
+                    Caja: contó <b>{{ $money($h->counted_cash) }}</b>{{ $dep ? ' + depositó '.$money($dep) : '' }} · sistema {{ $money($h->expected_cash) }}
+                    @if ($cashDiff !== 0)
+                        · <span style="color:{{ $cashDiff < 0 ? '#e88a9a' : '#e8c76f' }}; font-weight:700;">{{ $signed($cashDiff) }}</span>
                     @endif
                 </div>
                 @endif

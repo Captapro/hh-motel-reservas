@@ -216,6 +216,32 @@ class ShiftCloseChecksTest extends TestCase
         $this->actingAs($this->host)->get($this->checkin())->assertStatus($this->free());
     }
 
+    public function test_the_deposit_on_delivery_is_recorded_once_and_not_asked_again(): void
+    {
+        $this->loginAndReceive(50000);
+        $this->travel(30)->minutes();
+        $this->get('/turno/entregar')->assertOk()->assertSee('name="deposit"', false);
+
+        // Si la suma no calza, pide explicación y no anota ningún egreso.
+        $this->from('/turno/entregar')->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 10000, 'deposit' => 30000])
+            ->assertSessionHasErrors('explain.efectivo');
+        $this->assertSame(0, \App\Models\CashMovement::count());
+
+        // Deposita 40.000 y deja 10.000: cuadra sin explicación.
+        $this->post('/turno/entregar', ['counts' => [$this->beer->id => 10], 'cash' => 10000, 'deposit' => 40000])
+            ->assertRedirect(route('login'));
+        $handover = ShiftHandover::where('kind', 'entregar')->sole();
+        $this->assertFalse($handover->has_differences);
+        $this->assertSame(0, $handover->cashDifference());
+        $this->assertSame(40000, $handover->depositedCash());
+        $this->assertSame(40000, (int) \App\Models\CashMovement::where('type', 'egreso')->sole()->amount);
+
+        // El siguiente turno parte de lo que quedó: el depósito no se descuenta dos veces.
+        $this->travel(1)->hours();
+        $this->loginAndReceive(10000);
+        $this->assertFalse(ShiftHandover::latest('id')->first()->has_differences);
+    }
+
     public function test_the_shift_cannot_be_delivered_with_machine_differences_unless_explained(): void
     {
         $this->loginAndReceive();

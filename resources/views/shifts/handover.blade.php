@@ -125,8 +125,18 @@
                     @endif
 
                     @if ($countCash)
+                        @if ($kind === 'entregar')
+                            <h2>Depósito a la caja fuerte</h2>
+                            <label class="big" for="deposit">¿Cuánto depositas en la caja fuerte al entregar?</label>
+                            <div class="money"><span>$</span><input type="number" id="deposit" name="deposit" min="0" step="1" inputmode="numeric" value="{{ old('deposit') }}" autocomplete="off" placeholder="0"></div>
+                            <p class="hint">Queda anotado solo como depósito en Caja; no lo anotes aparte. Si no depositas, deja 0.</p>
+                            @if ($deposited > 0)
+                                <p class="hint" style="color:#e8c76f;">Ya hay ${{ number_format($deposited, 0, ',', '.') }} anotados en Caja en este turno: no los escribas de nuevo.</p>
+                            @endif
+                        @endif
+
                         <h2>Efectivo en caja</h2>
-                        <label class="big" for="cash">Cuenta billetes y monedas y escribe el total</label>
+                        <label class="big" for="cash">{{ $kind === 'entregar' ? 'Cuenta lo que queda en la caja, sin lo depositado' : 'Cuenta billetes y monedas y escribe el total' }}</label>
                         <div class="money"><span>$</span><input type="number" id="cash" name="cash" min="0" step="1" inputmode="numeric" value="{{ old('cash') }}" autocomplete="off" required></div>
                     @endif
 
